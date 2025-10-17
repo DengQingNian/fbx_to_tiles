@@ -37,7 +37,7 @@ fn build_tileset(node: &Ref<Node>, parent_path: &Path) -> BBoxAndGeoError {
         children_bb_geoes.push(child_bb_geoe_trans);
         // 生成父节点的用的，子节点引用json
         children_tilesets.push(serde_json::json!({
-            "boundingVolume": { "box": child_bb_geoe_trans.bbox.clone() },
+            "boundingVolume": { "box": child_bb_geoe_trans.bbox },
             "content": {
                 "uri": child_tileset_uri,
             },
@@ -118,13 +118,13 @@ fn build_tileset(node: &Ref<Node>, parent_path: &Path) -> BBoxAndGeoError {
             "version": "1.0"
         },
         "geometricError": parent_ge,
-        "refine": "REPLACE",
+        "refine": "ADD",
         "root": {
             "boundingVolume": {
                 "box": max_bv
             },
             "geometricError": parent_ge,
-            "refine": "REPLACE",
+            "refine": "ADD",
             "content": if let Some(m) = &node.mesh {
                 let mesh_id = m.element.element_id.to_string();
                 serde_json::json!({ "uri": format!("{}.glb", mesh_id) })
@@ -133,7 +133,13 @@ fn build_tileset(node: &Ref<Node>, parent_path: &Path) -> BBoxAndGeoError {
             },
             "children": children_tilesets,
             "transform": m
-        }
+        },
+        "extensionsUsed": [
+            "3DTILES_content_gltf"
+        ],
+        "extensionsRequired": [
+            "3DTILES_content_gltf"
+        ]
     });
     file.write_all(
         serde_json::to_string_pretty(&tileset_data)
@@ -146,21 +152,29 @@ fn build_tileset(node: &Ref<Node>, parent_path: &Path) -> BBoxAndGeoError {
 }
 
 fn compute_max_bv(bvs: &Vec<BBoxAndGeoError>) -> [f64; 12] {
-    let mut max_bv: [f64; 12] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    let max_bv: [f64; 12] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 
     if bvs.is_empty() {
         return max_bv;
     }
-    // 初始化max_bv为第一个子节点的变换后AABB
-    let first = &bvs[0];
-    let transformed = transform_aabb(&first.bbox, &first.transform);
-    max_bv.copy_from_slice(&transformed);
-    // 合并后续所有子节点的变换后AABB
-    for bv in &bvs[1..] {
-        let transformed = transform_aabb(&bv.bbox, &bv.transform);
-        merge_aabb(&mut max_bv, &transformed);
+
+    let mut curr = bvs[0].bbox;
+    for i in 1..bvs.len() {
+         merge_aabb(&mut curr, &bvs[i].bbox);
     }
-    return max_bv;
+
+    curr
+
+    // // 初始化max_bv为第一个子节点的变换后AABB
+    // let first = &bvs[0];
+    // let transformed = transform_aabb(&first.bbox, &first.transform);
+    // max_bv.copy_from_slice(&transformed);
+    // // 合并后续所有子节点的变换后AABB
+    // for bv in &bvs[1..] {
+    //     let transformed = transform_aabb(&bv.bbox, &bv.transform);
+    //     merge_aabb(&mut max_bv, &transformed);
+    // }
+    // return max_bv;
 }
 
 // 辅助函数：将AABB从本地坐标系变换到世界坐标系
