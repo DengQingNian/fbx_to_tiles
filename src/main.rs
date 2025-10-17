@@ -17,7 +17,7 @@ fn main() {
     println!("- Lights: {}", scene.lights.len());
     println!("- Cameras: {}", scene.cameras.len());
 
-    tiles::create_tile_folders(&scene.root_node, "./out/tiles")
+    // tiles::create_tile_folders(&scene.root_node, "./out/tiles")
 
     // for node_index  in 0..scene.nodes.len() {
     //     let node = scene.nodes.get(node_index).unwrap();

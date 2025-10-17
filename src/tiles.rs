@@ -6,16 +6,17 @@ use std::path::Path;
 use ufbx::{Node, Ref, Vec3};
 
 pub fn create_tile_folders(root_node: &Ref<Node>, parent_dir: &str) {
-    build_tileset(root_node, Path::new(parent_dir));
+    build_tileset(root_node, Path::new(parent_dir), String::new());
 }
 
 // parent_path 父级目录
-fn build_tileset(node: &Ref<Node>, parent_path: &Path) -> BBoxAndGeoError {
+fn build_tileset(node: &Ref<Node>, parent_path: &Path, long_path: String) -> BBoxAndGeoError {
     let tile_id = node.element.element_id.to_string();
     println!("build node: [{}]{}", tile_id, node.element.name);
 
     // 当前目录
     let tile_dir = parent_path.join(&tile_id);
+
     // 创建目录
     fs::create_dir_all(&tile_dir).unwrap();
     // 子节点包围盒列表
@@ -30,14 +31,18 @@ fn build_tileset(node: &Ref<Node>, parent_path: &Path) -> BBoxAndGeoError {
         let child_tileset_uri = format!("{}/tileset.json", child_tile_id);
         // 递归创建子节点
         // 子节点的包围盒数据
-        let child_bb_geoe = build_tileset(child, &tile_dir);
+        let child_bb_geoe = build_tileset(
+            child,
+            &tile_dir,
+            format!("{}/{}", long_path, node.element.element_id),
+        );
         // 对子节点包围盒应用变换矩阵
-        let child_bb_geoe_trans = child_bb_geoe.with_transform();
+        // let child_bb_geoe_trans = child_bb_geoe.with_transform();
         // 搜集
-        children_bb_geoes.push(child_bb_geoe_trans);
+        children_bb_geoes.push(child_bb_geoe);
         // 生成父节点的用的，子节点引用json
         children_tilesets.push(serde_json::json!({
-            "boundingVolume": { "box": child_bb_geoe_trans.bbox },
+            "boundingVolume": { "box": child_bb_geoe.bbox },
             "content": {
                 "uri": child_tileset_uri,
             },
@@ -56,7 +61,7 @@ fn build_tileset(node: &Ref<Node>, parent_path: &Path) -> BBoxAndGeoError {
     }
 
     // 当前节点的矩阵计算
-    let r = node.local_transform.rotation;
+    // let t = node.local_transform.translation; // {x,y,z}
     let t = if node.element.element_id == 0 {
         Vec3 {
             x: -2177654.3087887135,
@@ -66,33 +71,44 @@ fn build_tileset(node: &Ref<Node>, parent_path: &Path) -> BBoxAndGeoError {
     } else {
         node.local_transform.translation
     };
+    let r = node.local_transform.rotation; // {x,y,z,w}
+    let s = node.local_transform.scale; // {x,y,z}
+    // 提取旋转四元数分量
+    let (qx, qy, qz, qw) = (r.x, r.y, r.z, r.w);
+    let (sx, sy, sz) = (s.x, s.y, s.z);
 
-    // let s = node.local_transform.scale;
-    // 生成列优先4x4变换矩阵
-    let x = r.x;
-    let y = r.y;
-    let z = r.z;
-    let w = r.w;
+    let qx2 = qx * qx;
+    let qy2 = qy * qy;
+    let qz2 = qz * qz;
+    let qxy = qx * qy;
+    let qzw = qz * qw;
+    let qxz = qx * qz;
+    let qyw = qy * qw;
+    let qyz = qy * qz;
+    let qxw = qx * qw;
+
     let m = [
-        1.0 - 2.0 * y * y - 2.0 * z * z,
-        2.0 * x * y - 2.0 * z * w,
-        2.0 * x * z + 2.0 * y * w,
+        // 列0
+        sx * (1.0 - 2.0 * (qy2 + qz2)),
+        2.0 * (qxy - qzw),
+        2.0 * (qxz + qyw),
         0.0,
-        2.0 * x * y + 2.0 * z * w,
-        1.0 - 2.0 * x * x - 2.0 * z * z,
-        2.0 * y * z - 2.0 * x * w,
+        // 列1
+        2.0 * (qxy + qzw),
+        sy * (1.0 - 2.0 * (qx2 + qz2)),
+        2.0 * (qyz - qxw),
         0.0,
-        2.0 * x * z - 2.0 * y * w,
-        2.0 * y * z + 2.0 * x * w,
-        1.0 - 2.0 * x * x - 2.0 * y * y,
+        // 列2
+        2.0 * (qxz - qyw),
+        2.0 * (qyz + qxw),
+        sz * (1.0 - 2.0 * (qx2 + qy2)),
         0.0,
+        // 列3
         t.x,
         t.y,
         t.z,
         1.0,
     ];
-    // 先不管scale
-
     // 当前目录下创建tileset.json
     let tileset_json_file = tile_dir.join("tileset.json");
     let mut file = File::create(tileset_json_file).unwrap();
@@ -112,35 +128,69 @@ fn build_tileset(node: &Ref<Node>, parent_path: &Path) -> BBoxAndGeoError {
     let parent_ge = compute_geo_error(max_bv);
 
     // 子节点tileset.json文件
-    let tileset_data = serde_json::json!({
-        "asset": {
-            "generatetool": "fbx_to_tiles@guinsoft.com/dengqn",
-            "version": "1.0"
-        },
-        "geometricError": parent_ge,
-        "refine": "ADD",
-        "root": {
-            "boundingVolume": {
-                "box": max_bv
+    let tileset_data = if children_tilesets.len() > 0 {
+        serde_json::json!({
+            "asset": {
+                "generatetool": "fbx_to_tiles@guinsoft.com/dengqn",
+                "version": "1.0"
             },
             "geometricError": parent_ge,
             "refine": "ADD",
-            "content": if let Some(m) = &node.mesh {
-                let mesh_id = m.element.element_id.to_string();
-                serde_json::json!({ "uri": format!("{}.glb", mesh_id) })
-            } else {
-                serde_json::json!({})
+            "root": {
+                "boundingVolume": {
+                    "box": max_bv
+                },
+                "geometricError": parent_ge,
+                "refine": "ADD",
+                "content": if let Some(m) = &node.mesh {
+                    let mesh_id = m.element.element_id.to_string();
+                    serde_json::json!({ "uri": format!("{}.glb", mesh_id) })
+                } else {
+                    serde_json::json!({})
+                },
+
+                "transform": m
             },
-            "children": children_tilesets,
-            "transform": m
-        },
-        "extensionsUsed": [
-            "3DTILES_content_gltf"
-        ],
-        "extensionsRequired": [
-            "3DTILES_content_gltf"
-        ]
-    });
+            "extensionsUsed": [
+                "3DTILES_content_gltf"
+            ],
+            "ext1": format!("{}/{}", long_path, node.element.element_id),
+            "extensionsRequired": [
+                "3DTILES_content_gltf"
+            ]
+        })
+    } else {
+        serde_json::json!({
+            "asset": {
+                "generatetool": "fbx_to_tiles@guinsoft.com/dengqn",
+                "version": "1.0"
+            },
+            "geometricError": parent_ge,
+            "refine": "ADD",
+            "root": {
+                "boundingVolume": {
+                    "box": max_bv
+                },
+                "geometricError": parent_ge,
+                "refine": "ADD",
+                "content": if let Some(m) = &node.mesh {
+                    let mesh_id = m.element.element_id.to_string();
+                    serde_json::json!({ "uri": format!("{}.glb", mesh_id) })
+                } else {
+                    serde_json::json!({})
+                },
+                "children": children_tilesets,
+                "transform": m
+            },
+            "extensionsUsed": [
+                "3DTILES_content_gltf"
+            ],
+            "ext1": format!("{}/{}", long_path, node.element.element_id),
+            "extensionsRequired": [
+                "3DTILES_content_gltf"
+            ]
+        })
+    };
     file.write_all(
         serde_json::to_string_pretty(&tileset_data)
             .unwrap()
@@ -160,7 +210,7 @@ fn compute_max_bv(bvs: &Vec<BBoxAndGeoError>) -> [f64; 12] {
 
     let mut curr = bvs[0].bbox;
     for i in 1..bvs.len() {
-         merge_aabb(&mut curr, &bvs[i].bbox);
+        merge_aabb(&mut curr, &bvs[i].bbox);
     }
 
     curr

@@ -41,9 +41,9 @@ pub fn generate_glb_from_mesh(mesh: &Ref<Mesh>, dir: &Path) -> BBoxAndGeoError {
         .filter_map(|&idx| {
             mesh.vertices.get(idx as usize).map(|v| Vertex {
                 position: [
-                    (v.x) as f32,
-                    (v.y) as f32,
-                    (v.z) as f32,
+                    v.x as f32,
+                    v.z as f32,
+                    -v.y as f32,  // 交换Y和Z，Z轴取反
                 ],
                 // 暂定颜色
                 color: [0.8, 0.8, 0.8],
