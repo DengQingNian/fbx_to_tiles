@@ -1,5 +1,6 @@
 mod tiles;
-
+mod math_tools;
+mod glb;
 
 fn main() {
     println!("start parse fbx");
