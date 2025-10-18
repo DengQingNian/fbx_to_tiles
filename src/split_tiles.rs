@@ -2,6 +2,7 @@ use crate::db::{
     Vertex, init_db, insert_vertex, insert_vertices_batch, read_vertices_batched,
     write_vertices_raw,
 };
+use crate::glb::{create_glb, GLbVertex};
 use crate::math_tools::{Transform, multiply_transform, transform_point, unit_matrix};
 use rusqlite::Connection;
 use std::fs;
@@ -41,12 +42,43 @@ pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
 
 pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
     let path = format!("{}/vertex-raw.db", data_dir);
-    let mut batches =
-        read_vertices_batched(path.as_str(), split_size).unwrap(); // 1MB batches
+    let mut batches = read_vertices_batched(path.as_str(), split_size).unwrap(); // 1MB batches
+    let mut count = 1;
     while let Some(batch) = batches.next() {
         if let Ok(vertices) = batch {
             println!("- Vertex count: {}", vertices.len());
-            println!("- Vertex count: {:?}", vertices[0]);
+            // 初始化包围盒
+            let mut min_b = [f64::INFINITY; 3];
+            let mut max_b = [f64::NEG_INFINITY; 3];
+            // 计算所有顶点的包围盒
+            for v in &vertices {
+                // min
+                min_b[0] = min_b[0].min(v.x);
+                min_b[1] = min_b[1].min(v.y);
+                min_b[2] = min_b[2].min(v.z);
+                // max
+                max_b[0] = max_b[0].max(v.x);
+                max_b[1] = max_b[1].max(v.y);
+                max_b[2] = max_b[2].max(v.z);
+            }
+
+            // 生成glb要用的顶点数据
+            let triangle_vertices: Vec<GLbVertex> = vertices
+                .iter()
+                .map(|v| GLbVertex {
+                    position: [
+                        v.x as f32,
+                        v.z as f32,
+                        -v.y as f32, // 交换Y和Z，Z轴取反
+                    ],
+                    // 暂定颜色
+                    color: [0.8, 0.8, 0.8],
+                })
+                .collect();
+            let glb = create_glb(min_b, max_b, &triangle_vertices);
+            let writer = std::fs::File::create(format!("{}/tiles/{}.glb", data_dir, count)).expect("I/O error");
+            count = count + 1;
+            glb.to_writer(writer).expect("glTF binary output error");
         }
     }
 }

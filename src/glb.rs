@@ -1,5 +1,5 @@
 use std::{borrow::Cow, mem, path::Path};
-
+use gltf::Glb;
 use gltf::json::{self, validation::USize64, Root};
 use ufbx::{Mesh, Ref};
 
@@ -8,9 +8,9 @@ use crate::math_tools::{compute_bbox, compute_geo_error, BBoxAndGeoError};
 
 #[derive(Copy, Clone, Debug, bytemuck::NoUninit)]
 #[repr(C)]
-struct Vertex {
-    position: [f32; 3],
-    color: [f32; 3],
+pub struct GLbVertex {
+    pub position: [f32; 3],
+    pub color: [f32; 3],
 }
 
 
@@ -35,11 +35,11 @@ pub fn generate_glb_from_mesh(mesh: &Ref<Mesh>, dir: &Path) -> BBoxAndGeoError {
         max_b[2] = max_b[2].max(v.z as f64);
     }
     // 生成glb要用的顶点数据
-    let triangle_vertices: Vec<Vertex> = mesh
+    let triangle_vertices: Vec<GLbVertex> = mesh
         .vertex_indices
         .iter()
         .filter_map(|&idx| {
-            mesh.vertices.get(idx as usize).map(|v| Vertex {
+            mesh.vertices.get(idx as usize).map(|v| GLbVertex {
                 position: [
                     v.x as f32,
                     v.z as f32,
@@ -51,9 +51,20 @@ pub fn generate_glb_from_mesh(mesh: &Ref<Mesh>, dir: &Path) -> BBoxAndGeoError {
         })
         .collect();
 
+    let glb = create_glb(min_b, max_b, &triangle_vertices);
+    let writer = std::fs::File::create(glb_path).expect("I/O error");
+    glb.to_writer(writer).expect("glTF binary output error");
+
+    let bbox = compute_bbox(min_b, max_b);
+    let ge = compute_geo_error(bbox);
+    // 返回glb的包围盒
+    BBoxAndGeoError::new(bbox, ge, None)
+}
+
+pub fn create_glb(mut min_b: [f64; 3], mut max_b: [f64; 3], triangle_vertices: &Vec<GLbVertex>) -> Glb {
     // glb数据
     let mut root = Root::default();
-    let buffer_length = triangle_vertices.len() * mem::size_of::<Vertex>();
+    let buffer_length = triangle_vertices.len() * mem::size_of::<GLbVertex>();
     let buffer = root.push(json::Buffer {
         byte_length: USize64::from(buffer_length),
         extensions: Default::default(),
@@ -65,7 +76,7 @@ pub fn generate_glb_from_mesh(mesh: &Ref<Mesh>, dir: &Path) -> BBoxAndGeoError {
         buffer,
         byte_length: USize64::from(buffer_length),
         byte_offset: None,
-        byte_stride: Some(json::buffer::Stride(mem::size_of::<Vertex>())),
+        byte_stride: Some(json::buffer::Stride(mem::size_of::<GLbVertex>())),
         extensions: Default::default(),
         extras: Default::default(),
         name: None,
@@ -135,7 +146,7 @@ pub fn generate_glb_from_mesh(mesh: &Ref<Mesh>, dir: &Path) -> BBoxAndGeoError {
         nodes: vec![node],
     });
     // glb数据 end
-    
+
     // glb写入文件
     let json_string = json::serialize::to_string(&root).expect("Serialization error");
     let mut json_offset = json_string.len();
@@ -152,15 +163,8 @@ pub fn generate_glb_from_mesh(mesh: &Ref<Mesh>, dir: &Path) -> BBoxAndGeoError {
         bin: Some(Cow::Owned(to_padded_byte_vector(&triangle_vertices))),
         json: Cow::Owned(json_string.into_bytes()),
     };
-    let writer = std::fs::File::create(glb_path).expect("I/O error");
-    glb.to_writer(writer).expect("glTF binary output error");
-
-    let bbox = compute_bbox(min_b, max_b);
-    let ge = compute_geo_error(bbox);
-    // 返回glb的包围盒
-    BBoxAndGeoError::new(bbox, ge, None)
+    glb
 }
-
 
 fn align_to_multiple_of_four(n: &mut usize) {
     *n = (*n + 3) & !3;
