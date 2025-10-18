@@ -145,7 +145,7 @@ impl Iterator for BatchReader {
         let max_vertices = (self.limit / VERTEX_SIZE).min(usize::MAX); // 最大顶点数（字节限制）
         let max_batched = (max_vertices / 3) * 3; // 确保3的倍数（三角形面）
         while batch.len() < max_batched {
-            println!("batch len: {}", batch.len());
+            // println!("batch len: {}", batch.len());
             // 从缓冲区读取完整顶点
             while self.buf.len() >= VERTEX_SIZE && batch.len() < max_batched {
                 let data = self.buf.drain(..VERTEX_SIZE).collect::<Vec<_>>();
@@ -153,7 +153,7 @@ impl Iterator for BatchReader {
                 let x = f64::from_le_bytes(data[4..12].try_into().unwrap());
                 let y = f64::from_le_bytes(data[12..20].try_into().unwrap());
                 let z = f64::from_le_bytes(data[20..28].try_into().unwrap());
-                println!("mesh_id: {}, x: {}, y: {}, z: {}", mesh_id, x, y, z);
+                // println!("mesh_id: {}, x: {}, y: {}, z: {}", mesh_id, x, y, z);
                 batch.push(Vertex { id: 0, mesh_id, x, y, z });
             }
             // 若已达到目标数量，返回批次

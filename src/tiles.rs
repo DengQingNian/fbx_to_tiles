@@ -201,7 +201,7 @@ fn build_tileset(node: &Ref<Node>, parent_path: &Path, long_path: String) -> BBo
     BBoxAndGeoError::new(max_bv, parent_ge, Some(m))
 }
 
-fn compute_max_bv(bvs: &Vec<BBoxAndGeoError>) -> [f64; 12] {
+pub fn compute_max_bv(bvs: &Vec<BBoxAndGeoError>) -> [f64; 12] {
     let max_bv: [f64; 12] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
 
     if bvs.is_empty() {

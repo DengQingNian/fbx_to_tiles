@@ -1,13 +1,17 @@
+use std::cmp::Ordering;
 use crate::db::{
     Vertex, init_db, insert_vertex, insert_vertices_batch, read_vertices_batched,
     write_vertices_raw,
 };
 use crate::glb::{create_glb, GLbVertex};
-use crate::math_tools::{Transform, multiply_transform, transform_point, unit_matrix};
+use crate::math_tools::{Transform, multiply_transform, transform_point, unit_matrix, BBoxAndGeoError, compute_bbox, compute_geo_error};
 use rusqlite::Connection;
 use std::fs;
+use std::fs::File;
+use std::io::Write;
 use std::path::Path;
 use ufbx::{Node, Ref, SceneRoot};
+use crate::tiles::compute_max_bv;
 // structs
 
 pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
@@ -44,9 +48,13 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
     let path = format!("{}/vertex-raw.db", data_dir);
     let mut batches = read_vertices_batched(path.as_str(), split_size).unwrap(); // 1MB batches
     let mut count = 1;
+
+    let mut children_name: Vec<String> = vec![];
+    let mut children_bbx: Vec<BBoxAndGeoError> = vec![];
+
     while let Some(batch) = batches.next() {
         if let Ok(vertices) = batch {
-            println!("- Vertex count: {}", vertices.len());
+            println!("- Vertex count: [{}]{}", count, vertices.len());
             // 初始化包围盒
             let mut min_b = [f64::INFINITY; 3];
             let mut max_b = [f64::NEG_INFINITY; 3];
@@ -61,6 +69,11 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
                 max_b[1] = max_b[1].max(v.y);
                 max_b[2] = max_b[2].max(v.z);
             }
+
+            let bbox = compute_bbox(min_b, max_b);
+            let ge = compute_geo_error(bbox);
+            // 返回glb的包围盒
+            children_bbx.push(BBoxAndGeoError::new(bbox, ge, None));
 
             // 生成glb要用的顶点数据
             let triangle_vertices: Vec<GLbVertex> = vertices
@@ -77,10 +90,68 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
                 .collect();
             let glb = create_glb(min_b, max_b, &triangle_vertices);
             let writer = std::fs::File::create(format!("{}/tiles/{}.glb", data_dir, count)).expect("I/O error");
+
+            let name = format!("{}.glb", count);
+            children_name.push(name);
+
             count = count + 1;
             glb.to_writer(writer).expect("glTF binary output error");
         }
     }
+
+    let parent_ge = children_bbx.iter().map(|bbx| { bbx.geo_error })
+        .max_by(|a, b| { a.partial_cmp(b).unwrap() }).unwrap_or(1000.0);
+    let max_bv = compute_max_bv(&children_bbx);
+
+    let mut child_content = vec![];
+    for i in 0..children_name.len() {
+        let name = children_name[i].as_str();
+        let bb = children_bbx[i].bbox;
+        child_content.push({
+            serde_json::json!({
+                "boundingVolume": {
+                "box": bb
+            },
+            "content": {
+                "uri": name
+            },
+            "geometricError": 0.0,
+            "refine": "REPLACE"
+            })
+        })
+    }
+
+    let tileset_json = serde_json::json!({
+            "asset": {
+                "generatetool": "fbx_to_tiles@guinsoft.com/dengqn",
+                "version": "1.0"
+            },
+            "geometricError": parent_ge,
+            "refine": "ADD",
+            "root": {
+                "boundingVolume": {
+                    "box": max_bv
+                },
+                "geometricError": parent_ge,
+                "refine": "ADD",
+                "content": child_content
+            },
+            "extensionsUsed": [
+                "3DTILES_content_gltf"
+            ],
+            "extensionsRequired": [
+                "3DTILES_content_gltf"
+            ]
+        });
+    // 当前目录下创建tileset.json
+    let tileset_json_file = Path::new(data_dir).join("tileset.json");
+    let mut file = File::create(tileset_json_file).unwrap();
+    file.write_all(
+        serde_json::to_string_pretty(&tileset_json)
+            .unwrap()
+            .as_bytes(),
+    )
+        .unwrap();
 }
 
 // for each node
