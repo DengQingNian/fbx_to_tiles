@@ -142,46 +142,51 @@ impl Iterator for BatchReader {
     type Item = Result<Vec<Vertex>, Error>;
     fn next(&mut self) -> Option<Self::Item> {
         let mut batch = Vec::new();
-        let mut remaining = self.limit;
-        loop {
+        let max_vertices = (self.limit / VERTEX_SIZE).min(usize::MAX); // 最大顶点数（字节限制）
+        let max_batched = (max_vertices / 3) * 3; // 确保3的倍数（三角形面）
+        while batch.len() < max_batched {
+            println!("batch len: {}", batch.len());
             // 从缓冲区读取完整顶点
-            while self.buf.len() >= VERTEX_SIZE {
+            while self.buf.len() >= VERTEX_SIZE && batch.len() < max_batched {
                 let data = self.buf.drain(..VERTEX_SIZE).collect::<Vec<_>>();
                 let mesh_id = u32::from_le_bytes(data[0..4].try_into().unwrap());
                 let x = f64::from_le_bytes(data[4..12].try_into().unwrap());
                 let y = f64::from_le_bytes(data[12..20].try_into().unwrap());
                 let z = f64::from_le_bytes(data[20..28].try_into().unwrap());
-
+                println!("mesh_id: {}, x: {}, y: {}, z: {}", mesh_id, x, y, z);
                 batch.push(Vertex { id: 0, mesh_id, x, y, z });
-                remaining = remaining.saturating_sub(VERTEX_SIZE);
-                if remaining < VERTEX_SIZE {
-                    return Some(Ok(batch));
-                }
             }
-            // 填充缓冲区
-            let need = VERTEX_SIZE.saturating_sub(self.buf.len());
-            let read_size = need.min(remaining);
-            if read_size == 0 {
-                if !batch.is_empty() {
-                    return Some(Ok(batch));
-                }
+            // 若已达到目标数量，返回批次
+            if batch.len() == max_batched {
+                return Some(Ok(batch));
+            }
+            // 填充缓冲区（按需读取）
+            let remaining_vertices = max_batched - batch.len();
+            let need = remaining_vertices * VERTEX_SIZE - self.buf.len();
+            if need <= 0 {
                 break;
             }
-            let mut chunk = vec![0; read_size];
+            let mut chunk = vec![0; need];
             match self.file.read(&mut chunk) {
                 Ok(0) => { // 文件结束
-                    if !batch.is_empty() {
+                    if !batch.is_empty() && batch.len() % 3 == 0 {
                         return Some(Ok(batch));
                     }
-                    return None;
+                    // 丢弃不完整三角形（不足3个顶点）
+                    while batch.len() % 3 != 0 {
+                        batch.pop();
+                    }
+                    return if batch.is_empty() { None } else { Some(Ok(batch)) };
                 }
-                Ok(n) => {
-                    self.buf.extend_from_slice(&chunk[..n]);
-                    remaining -= n;
-                }
+                Ok(n) => self.buf.extend_from_slice(&chunk[..n]),
                 Err(e) => return Some(Err(e)),
             }
         }
-        None
+        // 确保最后返回3的倍数
+        if batch.len() % 3 == 0 && !batch.is_empty() {
+            Some(Ok(batch))
+        } else {
+            None
+        }
     }
 }
