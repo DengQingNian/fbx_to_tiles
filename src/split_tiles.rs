@@ -121,6 +121,25 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
         })
     }
 
+    let m = [
+        -0.8957882895391599,
+        -0.4444809785857055,
+        0.0,
+        0.0,
+        0.2851553596877945,
+        -0.5746901312187406,
+        0.7670838767182581,
+        0.0,
+        -0.34095419218104794,
+        0.687144753858516,
+        0.6415468229824606,
+        0.0,
+        -2177654.3087887135,
+        4388753.000599514,
+        4070091.3391014845,
+        1.0
+    ];
+
     let tileset_json = serde_json::json!({
             "asset": {
                 "generatetool": "fbx_to_tiles@guinsoft.com/dengqn",
@@ -134,7 +153,8 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
                 },
                 "geometricError": parent_ge,
                 "refine": "ADD",
-                "content": child_content
+                "children": child_content,
+                "transform": m
             },
             "extensionsUsed": [
                 "3DTILES_content_gltf"
@@ -144,7 +164,7 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
             ]
         });
     // 当前目录下创建tileset.json
-    let tileset_json_file = Path::new(data_dir).join("tileset.json");
+    let tileset_json_file = Path::new(data_dir).join("tiles").join("tileset.json");
     let mut file = File::create(tileset_json_file).unwrap();
     file.write_all(
         serde_json::to_string_pretty(&tileset_json)

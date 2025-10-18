@@ -141,52 +141,37 @@ struct BatchReader {
 impl Iterator for BatchReader {
     type Item = Result<Vec<Vertex>, Error>;
     fn next(&mut self) -> Option<Self::Item> {
-        let mut batch = Vec::new();
-        let max_vertices = (self.limit / VERTEX_SIZE).min(usize::MAX); // 最大顶点数（字节限制）
-        let max_batched = (max_vertices / 3) * 3; // 确保3的倍数（三角形面）
-        while batch.len() < max_batched {
-            // println!("batch len: {}", batch.len());
-            // 从缓冲区读取完整顶点
-            while self.buf.len() >= VERTEX_SIZE && batch.len() < max_batched {
-                let data = self.buf.drain(..VERTEX_SIZE).collect::<Vec<_>>();
+        const BATCH_SIZE: usize = 1024; // 3072 vertices per batch (1024 triangles)
+        let mut batch = Vec::with_capacity(BATCH_SIZE * 3);
+        let mut buffer = [0; VERTEX_SIZE * BATCH_SIZE * 3]; // Pre-allocated buffer
+
+        while batch.len() < BATCH_SIZE * 3 {
+            // Read directly into aligned buffer
+            let read_size = (BATCH_SIZE * 3 - batch.len()) * VERTEX_SIZE;
+            let n = match self.file.read(&mut buffer[..read_size]) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) => return Some(Err(e)),
+            };
+            // Process in chunks without Vec drain
+            let mut pos = 0;
+            while pos + VERTEX_SIZE <= n {
+                let data = &buffer[pos..pos + VERTEX_SIZE];
                 let mesh_id = u32::from_le_bytes(data[0..4].try_into().unwrap());
                 let x = f64::from_le_bytes(data[4..12].try_into().unwrap());
                 let y = f64::from_le_bytes(data[12..20].try_into().unwrap());
                 let z = f64::from_le_bytes(data[20..28].try_into().unwrap());
-                // println!("mesh_id: {}, x: {}, y: {}, z: {}", mesh_id, x, y, z);
                 batch.push(Vertex { id: 0, mesh_id, x, y, z });
-            }
-            // 若已达到目标数量，返回批次
-            if batch.len() == max_batched {
-                return Some(Ok(batch));
-            }
-            // 填充缓冲区（按需读取）
-            let remaining_vertices = max_batched - batch.len();
-            let need = remaining_vertices * VERTEX_SIZE - self.buf.len();
-            if need <= 0 {
-                break;
-            }
-            let mut chunk = vec![0; need];
-            match self.file.read(&mut chunk) {
-                Ok(0) => { // 文件结束
-                    if !batch.is_empty() && batch.len() % 3 == 0 {
-                        return Some(Ok(batch));
-                    }
-                    // 丢弃不完整三角形（不足3个顶点）
-                    while batch.len() % 3 != 0 {
-                        batch.pop();
-                    }
-                    return if batch.is_empty() { None } else { Some(Ok(batch)) };
-                }
-                Ok(n) => self.buf.extend_from_slice(&chunk[..n]),
-                Err(e) => return Some(Err(e)),
+                pos += VERTEX_SIZE;
             }
         }
-        // 确保最后返回3的倍数
-        if batch.len() % 3 == 0 && !batch.is_empty() {
-            Some(Ok(batch))
-        } else {
+        // Truncate to multiple of 3
+        let valid_count = (batch.len() / 3) * 3;
+        if valid_count == 0 {
             None
+        } else {
+            batch.truncate(valid_count);
+            Some(Ok(batch))
         }
     }
 }
