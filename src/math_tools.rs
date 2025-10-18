@@ -6,6 +6,7 @@ pub struct BBoxAndGeoError {
     pub transform: [f64; 16],
 }
 
+
 impl BBoxAndGeoError {
     pub fn new(bbox: [f64; 12], geo_error: f64, transform: Option<[f64; 16]>) -> Self {
         BBoxAndGeoError {
@@ -100,4 +101,35 @@ pub fn compute_bbox(min_b: [f64; 3], max_b: [f64; 3]) -> [f64; 12] {
     [
         center_x, center_y, center_z, half_x, 0.0, 0.0, 0.0, half_y, 0.0, 0.0, 0.0, half_z,
     ]
+}
+
+pub type Transform = [f64; 16];
+pub fn unit_matrix() -> Transform {
+    [
+        1.0, 0.0, 0.0, 0.0,
+        1.0, 1.0, 0.0, 0.0,
+        1.0, 0.0, 1.0, 0.0,
+        1.0, 0.0, 0.0, 1.0,
+    ]
+}
+
+pub fn multiply_transform(a: &Transform, b: &Transform) -> Transform {
+    let mut result = [0.0; 16];
+    for i in 0..4 {
+        for j in 0..4 {
+            result[i * 4 + j] = a[i * 4 + 0] * b[0 * 4 + j]
+                + a[i * 4 + 1] * b[1 * 4 + j]
+                + a[i * 4 + 2] * b[2 * 4 + j]
+                + a[i * 4 + 3] * b[3 * 4 + j];
+        }
+    }
+    result
+}
+
+
+pub fn transform_point(matrix: &[f64; 16], point: [f64; 3]) ->  [f64; 3] {
+    let x = point[0] * matrix[0] + point[1] * matrix[4] + point[2] * matrix[8] + matrix[12];
+    let y = point[0] * matrix[1] + point[1] * matrix[5] + point[2] * matrix[9] + matrix[13];
+    let z = point[0] * matrix[2] + point[1] * matrix[6] + point[2] * matrix[10] + matrix[14];
+    [x, y, z]
 }
