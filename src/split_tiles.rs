@@ -1,4 +1,4 @@
-use crate::db::{read_vertices_batched, write_vertices_raw};
+use crate::db::{read_vertices_batched, write_vertices_raw, VertexWriter};
 use crate::glb::{create_glb, GLbVertex};
 use crate::math_tools::{compute_bbox, compute_geo_error, transform_point, ufbx_transform_to_matrix, compute_max_bv, Vertex, BBoxAndGeoError};
 use std::fs::File;
@@ -8,22 +8,31 @@ use ufbx::{Node, Ref};
 
 // 读取顶点数据到中间文件
 pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
+
+    // 创建缓冲区大小为4096字节的顶点写入器
+    let vertex_writer = &mut VertexWriter::new(Path::new(format!("{}/vertex-raw.db", parent_dir).as_str()), 4096).unwrap();
+
     // 顶点列表
-    let mut vertices: Vec<Vertex> = Vec::new();
+    // let mut vertices: Vec<Vertex> = Vec::new();
     each_node(
-        &mut vertices,
+        vertex_writer,
+        // &mut vertices,
         // &db,
         &root,
         parent_dir,
         1,
     );
+
+
+    vertex_writer.flush().unwrap();
+
     // 写入所有顶点
     // todo)) 考虑改成流式写入，顶点数组不要堆积，减少内存使用
-    if let Ok(()) = write_vertices_raw(&vertices, format!("{}/vertex-raw.db", parent_dir).as_str()) {
-        println!("中间数据已生成，{}", format!("{}/vertex-raw.db", parent_dir));
-    } else {
-        println!("中间数据生成报错，{}", format!("{}/vertex-raw.db", parent_dir));
-    }
+    // if let Ok(()) = write_vertices_raw(&vertices, format!("{}/vertex-raw.db", parent_dir).as_str()) {
+    //     println!("中间数据已生成，{}", format!("{}/vertex-raw.db", parent_dir));
+    // } else {
+    //     println!("中间数据生成报错，{}", format!("{}/vertex-raw.db", parent_dir));
+    // }
 }
 
 pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
@@ -148,7 +157,10 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
 }
 
 // 遍历节点
-fn each_node(vertices: &mut Vec<Vertex>,node: &Ref<Node>,parent_dir: &str,depth: i32) {
+fn each_node(
+    vertex_writer: &mut VertexWriter,
+    // vertices: &mut Vec<Vertex>,
+    node: &Ref<Node>,parent_dir: &str,depth: i32) {
     if let Some(m) = &node.mesh {
         println!("vertexs: {}", m.vertex_indices.len());
         // 获取fbx自带的世界变换矩阵
@@ -168,12 +180,15 @@ fn each_node(vertices: &mut Vec<Vertex>,node: &Ref<Node>,parent_dir: &str,depth:
             .collect();
         // 转换好的顶点缓存到数组
         for v in &triangle_vertices {
-            vertices.push(Vertex {
+            let result = vertex_writer.write_vertex(&Vertex {
                 mesh_id: m.element.element_id,
                 x: v[0],
                 y: v[1],
                 z: v[2],
-            })
+            });
+            if let Err(e) = result {
+                println!("Failed to write vertex: {}", e);
+            }
         }
     }
 
@@ -181,7 +196,7 @@ fn each_node(vertices: &mut Vec<Vertex>,node: &Ref<Node>,parent_dir: &str,depth:
     for child in node.children.iter() {
         println!("[{}]{}", child.element.element_id, child.element.name);
         each_node(
-            vertices,
+            vertex_writer,
             &child,
             format!("{}/{}", parent_dir, child.element.element_id).as_str(),
             depth + 1,

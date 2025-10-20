@@ -23,5 +23,5 @@ fn main() {
 
     // 读取到中间文件
     convert_tile_to_folder_split(&scene.root_node, "./out");
-    split_tiles_gen(1024*1024*80, "./out");
+    split_tiles_gen(1024*1024*20, "./out");
 }
