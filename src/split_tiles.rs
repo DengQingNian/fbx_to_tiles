@@ -71,7 +71,7 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
                 })
                 .collect();
             let glb = create_glb(min_b, max_b, &triangle_vertices);
-            let writer = std::fs::File::create(format!("{}/tiles/{}.glb", data_dir, count)).expect("I/O error");
+            let writer = std::fs::File::create(format!("{}/{}.glb", data_dir, count)).expect("I/O error");
 
             let name = format!("{}.glb", count);
             children_name.push(name);
@@ -137,7 +137,7 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
             ]
         });
     // 当前目录下创建tileset.json
-    let tileset_json_file = Path::new(data_dir).join("tiles").join("tileset.json");
+    let tileset_json_file = Path::new(data_dir).join("tileset.json");
     let mut file = File::create(tileset_json_file).unwrap();
     file.write_all(
         serde_json::to_string_pretty(&tileset_json)

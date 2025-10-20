@@ -8,7 +8,8 @@ mod split_tiles;
 fn main() {
     println!("start parse fbx");
     let scene = ufbx::load_file(
-        "./out/绿科-三维视图-{三维}111.fbx",
+        "F:/data/src/绿科-三维视图-{三维}111.fbx",
+        // "./out/绿科-三维视图-{三维}111.fbx",
         ufbx::LoadOpts::default(),
     )
     .expect("Failed to load FBX file");
