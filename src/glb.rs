@@ -1,10 +1,6 @@
-use std::{borrow::Cow, mem, path::Path};
+use std::{borrow::Cow, mem};
 use gltf::Glb;
-use gltf::json::{self, validation::USize64, Material, Root};
-use gltf::material::PbrMetallicRoughness;
-use ufbx::{Mesh, Ref};
-
-use crate::math_tools::{compute_bbox, compute_geo_error, BBoxAndGeoError};
+use gltf::json::{self, validation::USize64, Root};
 
 
 #[derive(Copy, Clone, Debug, bytemuck::NoUninit)]
@@ -15,54 +11,7 @@ pub struct GLbVertex {
 }
 
 
-// 生成glb, 返回glb的包围盒
-pub fn generate_glb_from_mesh(mesh: &Ref<Mesh>, dir: &Path) -> BBoxAndGeoError {
-    let mesh_id = mesh.element.element_id.to_string();
-    // 子节点tileset.json文件
-    let mesh_name = format!("{}.glb", mesh_id);
-    let glb_path = dir.join(mesh_name);
-    // 初始化包围盒
-    let mut min_b = [f64::INFINITY; 3];
-    let mut max_b = [f64::NEG_INFINITY; 3];
-    // 计算所有顶点的包围盒
-    for v in &mesh.vertices {
-        // min
-        min_b[0] = min_b[0].min(v.x as f64);
-        min_b[1] = min_b[1].min(v.y as f64);
-        min_b[2] = min_b[2].min(v.z as f64);
-        // max
-        max_b[0] = max_b[0].max(v.x as f64);
-        max_b[1] = max_b[1].max(v.y as f64);
-        max_b[2] = max_b[2].max(v.z as f64);
-    }
-    // 生成glb要用的顶点数据
-    let triangle_vertices: Vec<GLbVertex> = mesh
-        .vertex_indices
-        .iter()
-        .filter_map(|&idx| {
-            mesh.vertices.get(idx as usize).map(|v| GLbVertex {
-                position: [
-                    v.x as f32,
-                    v.z as f32,
-                    -v.y as f32,  // 交换Y和Z，Z轴取反
-                ],
-                // 暂定颜色
-                color: [0.8, 0.8, 0.8],
-            })
-        })
-        .collect();
-
-    let glb = create_glb(min_b, max_b, &triangle_vertices);
-    let writer = std::fs::File::create(glb_path).expect("I/O error");
-    glb.to_writer(writer).expect("glTF binary output error");
-
-    let bbox = compute_bbox(min_b, max_b);
-    let ge = compute_geo_error(bbox);
-    // 返回glb的包围盒
-    BBoxAndGeoError::new(bbox, ge, None)
-}
-
-pub fn create_glb(mut min_b: [f64; 3], mut max_b: [f64; 3], triangle_vertices: &Vec<GLbVertex>) -> Glb {
+pub fn create_glb(min_b: [f64; 3], max_b: [f64; 3], triangle_vertices: &'_ Vec<GLbVertex>) -> Glb<'_> {
     // glb数据
     let mut root = Root::default();
     let buffer_length = triangle_vertices.len() * mem::size_of::<GLbVertex>();

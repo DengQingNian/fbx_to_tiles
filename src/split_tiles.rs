@@ -1,47 +1,29 @@
-use std::cmp::Ordering;
-use crate::db::{
-    Vertex, init_db, insert_vertex, insert_vertices_batch, read_vertices_batched,
-    write_vertices_raw,
-};
+use crate::db::{read_vertices_batched, write_vertices_raw};
 use crate::glb::{create_glb, GLbVertex};
-use crate::math_tools::{Transform, multiply_transform, transform_point, unit_matrix, BBoxAndGeoError, compute_bbox, compute_geo_error};
-use rusqlite::Connection;
-use std::fs;
+use crate::math_tools::{compute_bbox, compute_geo_error, transform_point, ufbx_transform_to_matrix, compute_max_bv, Vertex, BBoxAndGeoError};
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
-use ufbx::{Node, Ref, SceneRoot};
-use crate::tiles::compute_max_bv;
-// structs
+use ufbx::{Node, Ref};
 
+// 读取顶点数据到中间文件
 pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
-    // let connection = Connection::open(Path::new(format!("{}/vertex.db", parent_dir).as_str()));
-    // if connection.is_err() {
-    //     panic!(
-    //         "Could not open database connection: {}",
-    //         format!("{}/vertex.db", parent_dir).as_str()
-    //     );
-    // }
-    // let mut db = connection.unwrap();
-    // let _ = match init_db(&db) {
-    //     ok @ Ok(_) => ok,
-    //     Err(e) => {
-    //         panic!("Could not initialize database: {}", e);
-    //     }
-    // };
-
+    // 顶点列表
     let mut vertices: Vec<Vertex> = Vec::new();
     each_node(
         &mut vertices,
         // &db,
         &root,
-        format!("{}/tiles", parent_dir).as_str(),
-        unit_matrix(),
+        parent_dir,
         1,
     );
-
-    write_vertices_raw(&vertices, format!("{}/vertex-raw.db", parent_dir).as_str());
-    // insert_vertices_batch(&mut db, &vertices);
+    // 写入所有顶点
+    // todo)) 考虑改成流式写入，顶点数组不要堆积，减少内存使用
+    if let Ok(()) = write_vertices_raw(&vertices, format!("{}/vertex-raw.db", parent_dir).as_str()) {
+        println!("中间数据已生成，{}", format!("{}/vertex-raw.db", parent_dir));
+    } else {
+        println!("中间数据生成报错，{}", format!("{}/vertex-raw.db", parent_dir));
+    }
 }
 
 pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
@@ -73,7 +55,7 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
             let bbox = compute_bbox(min_b, max_b);
             let ge = compute_geo_error(bbox);
             // 返回glb的包围盒
-            children_bbx.push(BBoxAndGeoError::new(bbox, ge, None));
+            children_bbx.push(BBoxAndGeoError::new(bbox, ge));
 
             // 生成glb要用的顶点数据
             let triangle_vertices: Vec<GLbVertex> = vertices
@@ -165,122 +147,45 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
         .unwrap();
 }
 
-// for each node
-// transform
-fn each_node(
-    vertices: &mut Vec<Vertex>,
-    // db: &Connection,
-    node: &Ref<Node>,
-    parent_dir: &str,
-    transform: Transform,
-    depth: i32,
-) {
+// 遍历节点
+fn each_node(vertices: &mut Vec<Vertex>,node: &Ref<Node>,parent_dir: &str,depth: i32) {
     if let Some(m) = &node.mesh {
         println!("vertexs: {}", m.vertex_indices.len());
+        // 获取fbx自带的世界变换矩阵
         let to_transform = ufbx::matrix_to_transform(&node.geometry_to_world);
-        let matrix = to_matrix(to_transform);
-
+        // 转成自己的格式
+        let matrix = ufbx_transform_to_matrix(to_transform);
         // 生成glb要用的顶点数据
         let triangle_vertices: Vec<[f64; 3]> = m
             .vertex_indices
             .iter()
             .filter_map(|&idx| {
                 m.vertices
+                    // 索引转顶点，todo)) 考虑优化中间文件格式
                     .get(idx as usize)
                     .map(|v| transform_point(&matrix, [v.x, v.y, v.z]))
             })
             .collect();
-        for v in triangle_vertices {
+        // 转换好的顶点缓存到数组
+        for v in &triangle_vertices {
             vertices.push(Vertex {
-                id: 0,
                 mesh_id: m.element.element_id,
                 x: v[0],
                 y: v[1],
                 z: v[2],
             })
-
-            // let r = insert_vertex(
-            //     db,
-            //     m.element.element_id,
-            //     v[0],
-            //     v[1],
-            //     v[2],
-            // );
-            // if r.is_err() {
-            //     println!("Failed to insert vertex: {}", r.unwrap_err());
-            // }
         }
     }
 
+    // 遍历子节点
     for child in node.children.iter() {
-        // print info
-        for serde_json in 0..depth {
-            print!(" ____ ");
-        }
         println!("[{}]{}", child.element.element_id, child.element.name);
-        // 计算一下变换
-        // let next_parent_transform = ufbx::matrix_to_transform(&node.geometry_to_world);
-            // multiply_transform(&transform, &to_matrix());
         each_node(
             vertices,
-            // db,
             &child,
             format!("{}/{}", parent_dir, child.element.element_id).as_str(),
-            unit_matrix(),
             depth + 1,
         );
     }
 }
 
-pub fn to_matrix(fbx_transform: ufbx::Transform) -> Transform {
-    // 缩放矩阵
-    let sx = fbx_transform.scale.x;
-    let sy = fbx_transform.scale.y;
-    let sz = fbx_transform.scale.z;
-    // 四元数转旋转矩阵 (x,y,z,w)
-    let x = fbx_transform.rotation.x;
-    let y = fbx_transform.rotation.y;
-    let z = fbx_transform.rotation.z;
-    let w = fbx_transform.rotation.w;
-    let x2 = x * 2.0;
-    let y2 = y * 2.0;
-    let z2 = z * 2.0;
-    let xx = x * x2;
-    let xy = x * y2;
-    let xz = x * z2;
-    let yy = y * y2;
-    let yz = y * z2;
-    let zz = z * z2;
-    let wx = w * x2;
-    let wy = w * y2;
-    let wz = w * z2;
-    // 旋转矩阵×缩放矩阵 (行优先中间计算)
-    let r0c0 = (1.0 - yy - zz) * sx;
-    let r0c1 = (xy - wz) * sy;
-    let r0c2 = (xz + wy) * sz;
-    let r1c0 = (xy + wz) * sx;
-    let r1c1 = (1.0 - xx - zz) * sy;
-    let r1c2 = (yz - wx) * sz;
-    let r2c0 = (xz - wy) * sx;
-    let r2c1 = (yz + wx) * sy;
-    let r2c2 = (1.0 - xx - yy) * sz;
-    // 列主序输出 (添加平移分量)
-    [
-        r0c0,
-        r1c0,
-        r2c0,
-        0.0,
-        r0c1,
-        r1c1,
-        r2c1,
-        0.0,
-        r0c2,
-        r1c2,
-        r2c2,
-        0.0,
-        fbx_transform.translation.x,
-        fbx_transform.translation.y,
-        fbx_transform.translation.z,
-        1.0,
-    ]
-}
