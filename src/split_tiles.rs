@@ -122,18 +122,9 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
     }
 
     let m = [
-        -0.8957882895391599,
-        -0.4444809785857055,
-        0.0,
-        0.0,
-        0.2851553596877945,
-        -0.5746901312187406,
-        0.7670838767182581,
-        0.0,
-        -0.34095419218104794,
-        0.687144753858516,
-        0.6415468229824606,
-        0.0,
+        1.0,0.0,0.0,0.0,
+        0.0,1.0,0.0,0.0,
+        0.0,0.0,1.0,0.0,
         -2177654.3087887135,
         4388753.000599514,
         4070091.3391014845,
@@ -186,6 +177,9 @@ fn each_node(
 ) {
     if let Some(m) = &node.mesh {
         println!("vertexs: {}", m.vertex_indices.len());
+        let to_transform = ufbx::matrix_to_transform(&node.geometry_to_world);
+        let matrix = to_matrix(to_transform);
+
         // 生成glb要用的顶点数据
         let triangle_vertices: Vec<[f64; 3]> = m
             .vertex_indices
@@ -193,7 +187,7 @@ fn each_node(
             .filter_map(|&idx| {
                 m.vertices
                     .get(idx as usize)
-                    .map(|v| transform_point(&transform, [v.x, v.z, -v.y]))
+                    .map(|v| transform_point(&matrix, [v.x, v.y, v.z]))
             })
             .collect();
         for v in triangle_vertices {
@@ -225,14 +219,14 @@ fn each_node(
         }
         println!("[{}]{}", child.element.element_id, child.element.name);
         // 计算一下变换
-        let next_parent_transform =
-            multiply_transform(&transform, &to_matrix(child.local_transform));
+        // let next_parent_transform = ufbx::matrix_to_transform(&node.geometry_to_world);
+            // multiply_transform(&transform, &to_matrix());
         each_node(
             vertices,
             // db,
             &child,
             format!("{}/{}", parent_dir, child.element.element_id).as_str(),
-            next_parent_transform,
+            unit_matrix(),
             depth + 1,
         );
     }

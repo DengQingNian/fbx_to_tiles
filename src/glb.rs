@@ -1,6 +1,7 @@
 use std::{borrow::Cow, mem, path::Path};
 use gltf::Glb;
-use gltf::json::{self, validation::USize64, Root};
+use gltf::json::{self, validation::USize64, Material, Root};
+use gltf::material::PbrMetallicRoughness;
 use ufbx::{Mesh, Ref};
 
 use crate::math_tools::{compute_bbox, compute_geo_error, BBoxAndGeoError};

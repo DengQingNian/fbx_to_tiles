@@ -24,10 +24,10 @@ fn main() {
     println!("- Cameras: {}", scene.cameras.len());
 
     // 小场景分割
-    // convert_tile_to_folder_split(&scene.root_node, "./out");
+    convert_tile_to_folder_split(&scene.root_node, "./out");
     // convert_tile_to_folder_split(&scene.root_node, "./out");
 
-    split_tiles_gen(1024*1024*20, "./out");
+    split_tiles_gen(1024*1024*80, "./out");
 
 
     // 直接按结构层级转换（结果很卡）
