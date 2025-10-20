@@ -1,11 +1,13 @@
+use crate::math_tools::Vertex;
 use std::fs::File;
 use std::io;
 use std::io::{Error, Read, Write};
 use std::path::Path;
-use crate::math_tools::Vertex;
 
-// 一个顶点的二进制大小，4+24=28 bytes
-const VERTEX_SIZE: usize = std::mem::size_of::<u32>() + 3 * std::mem::size_of::<f64>();
+// 一个顶点的二进制大小，4+24=28 + 64 bytes
+const VERTEX_SIZE: usize = size_of::<u32>() // mesh id
+        + 3 * size_of::<f64>()  // xyz
+        + 8 * size_of::<f64>(); // color x4 rgba x2
 
 struct BatchReader {
     file: File,
@@ -40,6 +42,36 @@ impl VertexWriter {
         self.buffer.extend_from_slice(&v.x.to_le_bytes());
         self.buffer.extend_from_slice(&v.y.to_le_bytes());
         self.buffer.extend_from_slice(&v.z.to_le_bytes());
+
+            let base_color = if let Some(base_color) = v.base_color {
+                base_color
+            } else {
+                [1.0, 1.0, 1.0, 0.0]
+            };
+
+            let br = base_color[0];
+            let bg = base_color[1];
+            let bb = base_color[2];
+            let ba = base_color[3];
+            self.buffer.extend_from_slice(&br.to_le_bytes());
+            self.buffer.extend_from_slice(&bg.to_le_bytes());
+            self.buffer.extend_from_slice(&bb.to_le_bytes());
+            self.buffer.extend_from_slice(&ba.to_le_bytes());
+
+            let spec_color = if let Some(spec_color) = v.spec_color {
+                spec_color
+            } else {
+                [1.0, 1.0, 1.0, 0.0]
+            };
+
+            let sr = spec_color[0];
+            let sg = spec_color[1];
+            let sb = spec_color[2];
+            let sa = spec_color[3];
+            self.buffer.extend_from_slice(&sr.to_le_bytes());
+            self.buffer.extend_from_slice(&sg.to_le_bytes());
+            self.buffer.extend_from_slice(&sb.to_le_bytes());
+            self.buffer.extend_from_slice(&sa.to_le_bytes());
         Ok(())
     }
     // 手动刷新缓冲区内容到文件
@@ -63,7 +95,7 @@ pub fn write_vertices_raw(vertices: &Vec<Vertex>, path: &str) -> std::io::Result
     println!("写入顶点{}个-->[{}]", vertices.len(), path);
 
     // 预分配缓冲区（假设每个Vertex约20字节，按实际大小调整）
-    let mut buffer = Vec::with_capacity(vertices.len() * 28);
+    let mut buffer = Vec::with_capacity(vertices.len() * size_of::<Vertex>());
 
     // 将所有顶点数据写入缓冲区
     for v in vertices {
@@ -71,6 +103,36 @@ pub fn write_vertices_raw(vertices: &Vec<Vertex>, path: &str) -> std::io::Result
         buffer.extend_from_slice(&v.x.to_le_bytes());
         buffer.extend_from_slice(&v.y.to_le_bytes());
         buffer.extend_from_slice(&v.z.to_le_bytes());
+
+        let base_color = if let Some(base_color) = v.base_color {
+            base_color
+        } else {
+            [1.0, 1.0, 1.0, 0.0]
+        };
+
+        let br = base_color[0];
+        let bg = base_color[1];
+        let bb = base_color[2];
+        let ba = base_color[3];
+        buffer.extend_from_slice(&br.to_le_bytes());
+        buffer.extend_from_slice(&bg.to_le_bytes());
+        buffer.extend_from_slice(&bb.to_le_bytes());
+        buffer.extend_from_slice(&ba.to_le_bytes());
+
+        let spec_color = if let Some(spec_color) = v.spec_color {
+            spec_color
+        } else {
+            [1.0, 1.0, 1.0, 0.0]
+        };
+
+        let sr = spec_color[0];
+        let sg = spec_color[1];
+        let sb = spec_color[2];
+        let sa = spec_color[3];
+        buffer.extend_from_slice(&sr.to_le_bytes());
+        buffer.extend_from_slice(&sg.to_le_bytes());
+        buffer.extend_from_slice(&sb.to_le_bytes());
+        buffer.extend_from_slice(&sa.to_le_bytes());
     }
 
     // 一次性写入文件并刷新
@@ -91,10 +153,9 @@ pub fn read_vertices_batched(
     Ok(BatchReader {
         file: File::open(path)?,
         limit_size,
-        remaining: vec![]
+        remaining: vec![],
     })
 }
-
 
 // 这里的分页算法存在问题。
 impl Iterator for BatchReader {
@@ -121,7 +182,25 @@ impl Iterator for BatchReader {
             let x = f64::from_le_bytes(data[4..12].try_into().unwrap());
             let y = f64::from_le_bytes(data[12..20].try_into().unwrap());
             let z = f64::from_le_bytes(data[20..28].try_into().unwrap());
-            batch.push(Vertex { mesh_id, x, y, z });
+
+            let base_color_r = f64::from_le_bytes(data[28..36].try_into().unwrap());
+            let base_color_g = f64::from_le_bytes(data[36..44].try_into().unwrap());
+            let base_color_b = f64::from_le_bytes(data[44..52].try_into().unwrap());
+            let base_color_a = f64::from_le_bytes(data[52..60].try_into().unwrap());
+
+            let spec_color_r = f64::from_le_bytes(data[60..68].try_into().unwrap());
+            let spec_color_g = f64::from_le_bytes(data[68..76].try_into().unwrap());
+            let spec_color_b = f64::from_le_bytes(data[76..84].try_into().unwrap());
+            let spec_color_a = f64::from_le_bytes(data[84..92].try_into().unwrap());
+
+            batch.push(Vertex {
+                mesh_id,
+                x,
+                y,
+                z,
+                base_color: Some([base_color_r, base_color_g, base_color_b, base_color_a]),
+                spec_color: Some([spec_color_r, spec_color_g, spec_color_b, spec_color_a]),
+            });
         }
         // 3. 计算有效顶点数（EOF时返回所有剩余顶点，否则取3的倍数）
         let valid_count = if eof {

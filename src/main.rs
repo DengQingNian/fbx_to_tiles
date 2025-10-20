@@ -8,7 +8,8 @@ mod split_tiles;
 fn main() {
     println!("start parse fbx");
     let scene = ufbx::load_file(
-        "F:/data/src/绿科-三维视图-{三维}111.fbx",
+        "C:\\Users\\13040\\Downloads\\lanse.fbx",
+        // "F:/data/src/绿科-三维视图-{三维}111.fbx",
         // "./out/绿科-三维视图-{三维}111.fbx",
         ufbx::LoadOpts::default(),
     )
@@ -22,6 +23,6 @@ fn main() {
     println!("- Cameras: {}", scene.cameras.len());
 
     // 读取到中间文件
-    convert_tile_to_folder_split(&scene.root_node, "./out");
-    split_tiles_gen(1024*1024*20, "./out");
+    convert_tile_to_folder_split(&scene.root_node, "./out/lanse");
+    split_tiles_gen(1024*1024*20, "./out/lanse");
 }

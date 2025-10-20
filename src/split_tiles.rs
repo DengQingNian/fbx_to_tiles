@@ -4,7 +4,7 @@ use crate::math_tools::{compute_bbox, compute_geo_error, transform_point, ufbx_t
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
-use ufbx::{Node, Ref};
+use ufbx::{Node, Ref, Vec4};
 
 // 读取顶点数据到中间文件
 pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
@@ -75,8 +75,8 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
                         v.z as f32,
                         -v.y as f32, // 交换Y和Z，Z轴取反
                     ],
-                    // 暂定颜色
-                    color: [0.8, 0.8, 0.8],
+                    // todo)) from fbx material 暂定颜色
+                    color: v.base_color.map(|bc| [bc[0] as f32, bc[1] as f32, bc[2] as f32]).unwrap(),
                 })
                 .collect();
             let glb = create_glb(min_b, max_b, &triangle_vertices);
@@ -163,29 +163,43 @@ fn each_node(
     node: &Ref<Node>,parent_dir: &str,depth: i32) {
     if let Some(m) = &node.mesh {
         println!("vertexs: {}", m.vertex_indices.len());
+
         // 获取fbx自带的世界变换矩阵
         let to_transform = ufbx::matrix_to_transform(&node.geometry_to_world);
         // 转成自己的格式
         let matrix = ufbx_transform_to_matrix(to_transform);
         // 生成glb要用的顶点数据
-        let triangle_vertices: Vec<[f64; 3]> = m
+        let triangle_vertices: Vec<Vertex> = m
             .vertex_indices
             .iter()
             .filter_map(|&idx| {
+                let pbr_base_color = m.materials.first().map(|mat| mat.pbr.base_color.value_vec4)
+                    .map(|vec4: Vec4| [vec4.x, vec4.y, vec4.z, vec4.w]);
+                let pbr_spec_color = m.materials.first().map(|mat| mat.pbr.specular_color.value_vec4)
+                    .map(|vec4: Vec4| [vec4.x, vec4.y, vec4.z, vec4.w]);
+                //
+                // println!("pbr_base_color: {:?}", pbr_base_color);
+                // println!("pbr_base_color: {:?}", pbr_spec_color);
+
                 m.vertices
                     // 索引转顶点，todo)) 考虑优化中间文件格式
                     .get(idx as usize)
                     .map(|v| transform_point(&matrix, [v.x, v.y, v.z]))
+                    .map(|v| {
+                        Vertex {
+                            mesh_id: m.element.element_id,
+                            x: v[0],
+                            y: v[1],
+                            z: v[2],
+                            base_color: pbr_base_color,
+                            spec_color: pbr_spec_color
+                        }
+                    })
             })
             .collect();
         // 转换好的顶点缓存到数组
         for v in &triangle_vertices {
-            let result = vertex_writer.write_vertex(&Vertex {
-                mesh_id: m.element.element_id,
-                x: v[0],
-                y: v[1],
-                z: v[2],
-            });
+            let result = vertex_writer.write_vertex(v);
             if let Err(e) = result {
                 println!("Failed to write vertex: {}", e);
             }
