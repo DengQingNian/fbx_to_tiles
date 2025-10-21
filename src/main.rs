@@ -32,5 +32,10 @@ fn main() {
     println!("- Cameras: {}", scene.cameras.len());
     // 读取到中间文件
     convert_tile_to_folder_split(&scene.root_node, output_dir);
-    split_tiles_gen(1024*1024*100, output_dir);
+
+
+    // 没用到就关了
+    drop(scene);
+
+    split_tiles_gen(1024*1024*200, output_dir);
 }

@@ -1,4 +1,4 @@
-use crate::db::{read_vertices_batched, write_vertices_raw, VertexWriter};
+use crate::db::{read_vertices_batched, VertexWriter};
 use crate::glb::{create_glb, GLbVertex};
 use crate::math_tools::{compute_bbox, compute_geo_error, transform_point, ufbx_transform_to_matrix, compute_max_bv, Vertex, BBoxAndGeoError};
 use std::fs::File;
@@ -24,7 +24,7 @@ pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
     );
 
 
-    vertex_writer.flush().unwrap();
+    vertex_writer.flush().unwrap();  
 
     // 写入所有顶点
     // todo)) 考虑改成流式写入，顶点数组不要堆积，减少内存使用
@@ -174,9 +174,9 @@ fn each_node(
             .iter()
             .filter_map(|&idx| {
                 let pbr_base_color = m.materials.first().map(|mat| mat.pbr.base_color.value_vec4)
-                    .map(|vec4: Vec4| [vec4.x, vec4.y, vec4.z, vec4.w]);
-                let pbr_spec_color = m.materials.first().map(|mat| mat.pbr.specular_color.value_vec4)
-                    .map(|vec4: Vec4| [vec4.x, vec4.y, vec4.z, vec4.w]);
+                    .map(|vec4: Vec4| [vec4.x, vec4.y, vec4.z]);
+                // let pbr_spec_color = m.materials.first().map(|mat| mat.pbr.specular_color.value_vec4)
+                //     .map(|vec4: Vec4| [vec4.x, vec4.y, vec4.z, vec4.w]);
                 //
                 // println!("pbr_base_color: {:?}", pbr_base_color);
                 // println!("pbr_base_color: {:?}", pbr_spec_color);
@@ -192,7 +192,7 @@ fn each_node(
                             y: v[1],
                             z: v[2],
                             base_color: pbr_base_color,
-                            spec_color: pbr_spec_color
+                            // spec_color: pbr_spec_color
                         }
                     })
             })
