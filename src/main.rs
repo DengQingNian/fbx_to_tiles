@@ -1,10 +1,12 @@
 use crate::split_tiles::{convert_tile_to_folder_split, split_tiles_gen};
+use std::{env, fs};
 
+mod mesh_simplify;
 mod db;
 mod glb;
 mod math_tools;
 mod split_tiles;
-use std::{env, fs};
+
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -37,5 +39,5 @@ fn main() {
     // 没用到就关了
     drop(scene);
 
-    split_tiles_gen(1024*1024*200, output_dir);
+    split_tiles_gen(1024*1024*200, true, output_dir);
 }

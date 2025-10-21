@@ -1,6 +1,7 @@
 use crate::db::{read_vertices_batched, VertexWriter};
 use crate::glb::{create_glb, GLbVertex};
 use crate::math_tools::{compute_bbox, compute_geo_error, transform_point, ufbx_transform_to_matrix, compute_max_bv, Vertex, BBoxAndGeoError};
+use crate::mesh_simplify::{calculate_target_count, generate_indices_from_vertices, simplify_vertices, SimplifyStrategy};
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
@@ -35,7 +36,7 @@ pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
     // }
 }
 
-pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
+pub fn split_tiles_gen(split_size: usize, simplify: bool, data_dir: &str) {
     let path = format!("{}/vertex-raw.db", data_dir);
     let mut batches = read_vertices_batched(path.as_str(), split_size).unwrap(); // 1MB batches
     let mut count = 1;
@@ -65,7 +66,6 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
             let ge = compute_geo_error(bbox);
             // 返回glb的包围盒
             children_bbx.push(BBoxAndGeoError::new(bbox, ge));
-
             // 生成glb要用的顶点数据
             let triangle_vertices: Vec<GLbVertex> = vertices
                 .iter()
@@ -79,7 +79,21 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
                     color: v.base_color.map(|bc| [bc[0] as f32, bc[1] as f32, bc[2] as f32]).unwrap(),
                 })
                 .collect();
-            let glb = create_glb(min_b, max_b, &triangle_vertices);
+            
+            let triangle_vertices = if !simplify {
+                triangle_vertices
+            } else {
+                let indices = generate_indices_from_vertices(&triangle_vertices);
+                // 保留策略
+                let target_count =  calculate_target_count(triangle_vertices.len(), SimplifyStrategy::FeaturePreserving(crate::mesh_simplify::Importance::Medium));
+                // 化简
+                let (simplified_vertices, _) = simplify_vertices(&triangle_vertices, &indices, target_count);
+                simplified_vertices
+            };
+                
+            let glb = create_glb(min_b, max_b, 
+                &triangle_vertices
+            );
             let writer = std::fs::File::create(format!("{}/{}.glb", data_dir, count)).expect("I/O error");
 
             let name = format!("{}.glb", count);
