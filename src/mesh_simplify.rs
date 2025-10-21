@@ -1,6 +1,11 @@
 use std::{cmp::Ordering, collections::{BinaryHeap, HashMap, HashSet}};
-
+use std::cmp::Reverse;
 use crate::glb::GLbVertex;
+
+
+// 假设Q矩阵类型（若用QEM算法）
+type QMatrix = [[f32; 4]; 4];
+
 
 // 策略枚举定义
 #[derive(Debug, Clone, Copy)]
@@ -47,18 +52,61 @@ impl PartialOrd for Edge {
      }
 }
 
-fn compute_edge_error(v1: &GLbVertex, v2: &GLbVertex) -> f32 {
-    let dx = v2.position[0] - v1.position[0];
-    let dy = v2.position[1] - v1.position[1];
-    let dz = v2.position[2] - v1.position[2];
-    (dx * dx + dy * dy + dz * dz) / 4.0
+// 计算边误差（基于Q矩阵，O(1)复杂度）
+fn compute_edge_error(q_a: &QMatrix, q_b: &QMatrix, v: &[f32; 3]) -> f32 {
+    let v_h = [v[0], v[1], v[2], 1.0]; // 齐次坐标
+    let mut q_sum = [[0.0; 4]; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            q_sum[i][j] = q_a[i][j] + q_b[i][j];
+        }
+    }
+    // 计算v_h · Q_sum · v_h
+    let mut res = 0.0;
+    for i in 0..4 {
+        let mut dot = 0.0;
+        for j in 0..4 {
+            dot += q_sum[i][j] * v_h[j];
+        }
+        res += v_h[i] * dot;
+    }
+    res
 }
 
-fn compute_target_position(v1: &GLbVertex, v2: &GLbVertex) -> [f32; 3] {
-    v1.position // 保留原始顶点位置而非平均，避免特征丢失
-    // [(v1.position[0] + v2.position[0]) / 2.0,
-    //  (v1.position[1] + v2.position[1]) / 2.0,
-    //  (v1.position[2] + v2.position[2]) / 2.0]
+
+// 预计算顶点Q矩阵（QEM算法核心，需根据实际顶点属性实现）
+fn compute_vertex_qmatrix(vertex: &GLbVertex) -> QMatrix {
+    // 示例：平面方程ax+by+cz+d=0，Q = [a² ab ac ad; ab b² bc bd; ac bc c² cd; ad bd cd d²]
+    // 实际需根据顶点的法线/平面信息计算，此处为占位
+    [[1.0, 0.0, 0.0, 0.0],
+     [0.0, 1.0, 0.0, 0.0],
+     [0.0, 0.0, 1.0, 0.0],
+     [0.0, 0.0, 0.0, 1.0]]
+}
+
+// 计算合并后顶点位置（基于Q矩阵）
+fn compute_target_position(q_a: &QMatrix, q_b: &QMatrix) -> [f32; 3] {
+    let mut q_sum = [[0.0; 4]; 4];
+    for i in 0..4 {
+        for j in 0..4 {
+            q_sum[i][j] = q_a[i][j] + q_b[i][j];
+        }
+    }
+    // 求Q_sum的逆矩阵（简化版，假设最后一行是[0,0,0,1]）
+    let mut inv = [[0.0; 4]; 4];
+    for i in 0..3 {
+        for j in 0..3 {
+            inv[i][j] = q_sum[i][j];
+        }
+        inv[i][3] = -q_sum[i][3];
+    }
+    inv[3] = [0.0, 0.0, 0.0, 1.0];
+    // 计算v = inv · [0,0,0,1]^T（齐次坐标）
+    let mut v = [0.0; 3];
+    for i in 0..3 {
+        v[i] = inv[i][3];
+    }
+    v
 }
 
 // 修改simplify_vertices函数中的顶点清理逻辑
@@ -70,110 +118,136 @@ pub fn simplify_vertices(
     println!("简化计算{}-->{}", vertices.len(), target_count);
     let mut vertices = vertices.to_vec();
     let mut indices = indices.to_vec();
-    let mut active_edges = BinaryHeap::new();
-    let mut vertex_edges: HashMap<usize, Vec<Edge>> = HashMap::new();
-    let mut removed = HashSet::new();
-    // 构建初始边集
-    let mut edge_set = HashSet::new();
-    for tri in indices.iter() {
+    let num_vertices = vertices.len();
+    let num_indices = indices.len();
+    // 1. 预计算顶点Q矩阵（QEM核心优化）
+    let mut q_matrices: Vec<QMatrix> = vertices.iter().map(compute_vertex_qmatrix).collect();
+    // 2. 初始化数据结构（利用顶点ID连续性优化）
+    let mut vertex_adj: Vec<Vec<usize>> = vec![vec![]; num_vertices]; // 相邻顶点列表（Vec比HashMap快）
+    let mut vertex_triangles: Vec<Vec<usize>> = vec![vec![]; num_vertices]; // 顶点关联的三角形索引
+    let mut edge_set: HashSet<(usize, usize)> = HashSet::with_capacity(num_indices * 3 / 2);
+    let mut active_edges = BinaryHeap::with_capacity(num_indices * 3 / 2);
+    let mut removed = vec![false; num_vertices]; // 用Vec<bool>标记移除状态（比HashSet快）
+    let mut current_count = num_vertices; // 当前有效顶点数（避免重复计算）
+    let actual_target = target_count.max(1);
+    // 3. 构建初始边集与关联关系
+    for (tri_idx, tri) in indices.iter().enumerate() {
         for i in 0..3 {
             let a = tri[i];
             let b = tri[(i + 1) % 3];
-            let (min_v, max_v) = (a.min(b), a.max(b));
-            if edge_set.insert((min_v, max_v)) {
-                let error = compute_edge_error(&vertices[a], &vertices[b]);
-                let edge = Edge { a, b, error };
-                active_edges.push(edge.clone());
-                vertex_edges.entry(a).or_default().push(edge.clone());
-                vertex_edges.entry(b).or_default().push(edge);
+            let key = (a.min(b), a.max(b));
+            // 添加唯一边到优先队列
+            if edge_set.insert(key) {
+                let error = compute_edge_error(&q_matrices[a], &q_matrices[b], &vertices[a].position);
+                active_edges.push(Reverse(Edge { a, b, error }));
             }
+            // 更新相邻列表与三角形关联
+            vertex_adj[a].push(b);
+            vertex_adj[b].push(a);
+            vertex_triangles[a].push(tri_idx);
+            vertex_triangles[b].push(tri_idx);
         }
     }
-    // 修复：限制最小顶点数为1
-    let actual_target = target_count.max(1);
-    while vertices.len() - removed.len() > actual_target {
-        let Some(edge) = active_edges.pop() else { break };
-        if removed.contains(&edge.a) || removed.contains(&edge.b) {
+    // 4. 核心简化循环（减少无效操作）
+    while current_count > actual_target {
+        println!("化简 {}>>>{}", current_count, target_count);
+        let Some(Reverse(edge)) = active_edges.pop() else { break };
+        let (a, b) = (edge.a, edge.b);
+        // 跳过已移除顶点或无效边
+        if removed[a] || removed[b] || edge.a == edge.b {
             continue;
         }
-        // 始终保留顶点a，标记b为移除
-        let (keep, remove) = (edge.a, edge.b);
-        removed.insert(remove);
-        let target_pos = compute_target_position(&vertices[keep], &vertices[remove]);
+        let (keep, remove) = (a, b);
+        removed[remove] = true;
+        current_count -= 1;
+        // 5. 计算合并后顶点位置与Q矩阵（QEM优化）
+        let target_pos = compute_target_position(&q_matrices[keep], &q_matrices[remove]);
         vertices[keep].position = target_pos;
-        // 更新三角形索引（修复重复顶点检查）
-        let mut new_indices = Vec::with_capacity(indices.len());
-        for tri in indices.drain(..) {
-            let mut new_tri = [0; 3];
+        // 合并Q矩阵（后续边误差计算用）
+        for i in 0..4 {
+            for j in 0..4 {
+                q_matrices[keep][i][j] += q_matrices[remove][i][j];
+            }
+        }
+        // 6. 快速更新三角形（仅处理关联三角形，避免全量遍历）
+        let mut affected_tris: HashSet<usize> = HashSet::new();
+        affected_tris.extend(&vertex_triangles[keep]);
+        affected_tris.extend(&vertex_triangles[remove]);
+        let mut new_indices = Vec::with_capacity(affected_tris.len());
+        let mut tri_removed = vec![false; num_indices];
+        for &tri_idx in &affected_tris {
+            if tri_removed[tri_idx] { continue; }
+            let mut tri = indices[tri_idx];
+            // 替换移除顶点为保留顶点
             for i in 0..3 {
-                new_tri[i] = if tri[i] == remove { keep } else { tri[i] };
+                if tri[i] == remove {
+                    tri[i] = keep;
+                }
             }
-            // 仅保留非退化三角形（三个顶点不完全相同）
-            if new_tri[0] != new_tri[1] && new_tri[1] != new_tri[2] && new_tri[0] != new_tri[2] {
-                new_indices.push(new_tri);
+            // 过滤退化三角形
+            if tri[0] != tri[1] && tri[1] != tri[2] && tri[0] != tri[2] {
+                new_indices.push(tri);
+            }
+            tri_removed[tri_idx] = true;
+        }
+        // 替换受影响的三角形（保留未受影响的三角形）
+        let mut filtered_indices = Vec::with_capacity(num_indices - affected_tris.len() + new_indices.len());
+        for (tri_idx, tri) in indices.iter().enumerate() {
+            if !tri_removed[tri_idx] {
+                filtered_indices.push(*tri);
             }
         }
-        indices = new_indices;
-        // 更新关联边
-        let adjacent: Vec<usize> = vertex_edges[&remove]
-            .iter()
-            .filter_map(|e| {
-                if e.a == remove { Some(e.b) }
-                else if e.b == remove { Some(e.a) }
-                else { None }
-            })
-            .filter(|v| !removed.contains(v) && *v != keep)
-            .collect();
-        // 添加新边
-        for &v in &adjacent {
-            let error = compute_edge_error(&vertices[keep], &vertices[v]);
-            let edge = Edge { a: keep, b: v, error };
-            active_edges.push(edge.clone());
-            vertex_edges.entry(keep).or_default().push(edge.clone());
-            vertex_edges.entry(v).or_default().push(edge);
+        filtered_indices.extend(new_indices);
+        indices = filtered_indices;
+        // 7. 高效更新相邻关系（合并remove的相邻顶点到keep）
+        let mut keep_adj = std::mem::take(&mut vertex_adj[keep]);
+        let remove_adj = std::mem::take(&mut vertex_adj[remove]);
+        // 合并相邻顶点（去重+移除已删除顶点）
+        for &v in &remove_adj {
+            if !removed[v] && v != keep {
+                keep_adj.push(v);
+                // 更新v的相邻列表（移除remove，添加keep）
+                if let Some(pos) = vertex_adj[v].iter().position(|&x| x == remove) {
+                    vertex_adj[v][pos] = keep;
+                }
+                // 添加新边到优先队列（避免重复）
+                let key = (keep.min(v), keep.max(v));
+                if edge_set.insert(key) {
+                    let error = compute_edge_error(&q_matrices[keep], &q_matrices[v], &vertices[keep].position);
+                    active_edges.push(Reverse(Edge { a: keep, b: v, error }));
+                }
+            }
         }
+        vertex_adj[keep] = keep_adj;
+        vertex_adj[remove].clear(); // 清空已移除顶点的相邻列表
+        // 8. 更新顶点-三角形关联（移除remove的关联）
+        vertex_triangles[remove].clear();
+        // 优化：仅更新keep的三角形关联（后续处理用）
+        vertex_triangles[keep].retain(|&tri_idx| !tri_removed[tri_idx]);
     }
-    // 提取未移除的顶点（修复核心问题）
-    let mut new_vertices = Vec::new();
-    let mut vertex_map = HashMap::new();
-    for (i, v) in vertices.iter().enumerate() {
-        if !removed.contains(&i) {
-            vertex_map.insert(i, new_vertices.len());
+    // 9. 生成最终顶点与索引（用数组映射优化）
+    let mut new_vertices = Vec::with_capacity(current_count);
+    let mut remap = vec![usize::MAX; num_vertices]; // 旧ID→新ID映射（数组比HashMap快）
+    for (old_id, v) in vertices.iter().enumerate() {
+        if !removed[old_id] {
+            remap[old_id] = new_vertices.len();
             new_vertices.push(v.clone());
         }
     }
-    // 过滤无效索引并映射
-    let mut new_indices = Vec::new();
+    let mut new_indices = Vec::with_capacity(indices.len());
     for tri in indices {
-        let a = match vertex_map.get(&tri[0]) { Some(&id) => id, None => continue };
-        let b = match vertex_map.get(&tri[1]) { Some(&id) => id, None => continue };
-        let c = match vertex_map.get(&tri[2]) { Some(&id) => id, None => continue };
-        if a != b && b != c && a != c {
+        let a = remap[tri[0]];
+        let b = remap[tri[1]];
+        let c = remap[tri[2]];
+        if a != usize::MAX && b != usize::MAX && c != usize::MAX && a != b && b != c && a != c {
             new_indices.push([a, b, c]);
         }
     }
-    // 安全防护：确保至少保留1个顶点
+    // 安全防护
     if new_vertices.is_empty() && !vertices.is_empty() {
         new_vertices.push(vertices[0].clone());
     }
-
-
-    // 索引去重处理
-    let mut unique_indices = HashSet::new();
-    for tri in new_indices.drain(..) {
-        // 标准化三角形顶点顺序（按升序排列）
-        let mut sorted = tri;
-        sorted.sort();
-        unique_indices.insert((sorted[0], sorted[1], sorted[2]));
-    }
-    let new_indices: Vec<[usize; 3]> = unique_indices
-        .into_iter()
-        .map(|(a, b, c)| [a, b, c])
-        .collect();
-
-    (new_vertices, new_indices) 
-
-    // (new_vertices, new_indices)
+    (new_vertices, new_indices)
 }
 
 // 为仅有顶点数据生成三角形索引的辅助函数

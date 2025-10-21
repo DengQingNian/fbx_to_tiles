@@ -85,7 +85,8 @@ pub fn split_tiles_gen(split_size: usize, simplify: bool, data_dir: &str) {
             } else {
                 let indices = generate_indices_from_vertices(&triangle_vertices);
                 // 保留策略
-                let target_count =  calculate_target_count(triangle_vertices.len(), SimplifyStrategy::FeaturePreserving(crate::mesh_simplify::Importance::Medium));
+                let target_count =  calculate_target_count(triangle_vertices.len(), 
+                SimplifyStrategy::FeaturePreserving(crate::mesh_simplify::Importance::High));
                 // 化简
                 let (simplified_vertices, _) = simplify_vertices(&triangle_vertices, &indices, target_count);
                 simplified_vertices
