@@ -39,5 +39,5 @@ fn main() {
     // 没用到就关了
     drop(scene);
 
-    split_tiles_gen(1024*1024*200, true, output_dir);
+    split_tiles_gen(1024*1024*200, false, output_dir);
 }
