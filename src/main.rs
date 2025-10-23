@@ -1,7 +1,6 @@
 use crate::split_tiles::{convert_tile_to_folder_split, split_tiles_gen};
 use std::{env, fs};
 
-mod mesh_simplify;
 mod db;
 mod glb;
 mod math_tools;
