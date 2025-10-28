@@ -72,10 +72,4 @@ extern "C" {
             ti++;
         }
     }
-
-    // 释放C++分配的内存
-    void free_mesh_data(double* vertices, int* triangles) {
-        delete[] vertices;
-        delete[] triangles;
-    }
 }

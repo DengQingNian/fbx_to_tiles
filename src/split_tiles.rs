@@ -4,6 +4,7 @@ use crate::math_tools::{compute_bbox, compute_geo_error, transform_point, ufbx_t
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
+use fbx_to_tiles::simplify;
 use ufbx::{Node, Ref};
 
 // 读取顶点数据到中间文件
@@ -26,7 +27,7 @@ pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
     }
 }
 
-pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
+pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
     let path = format!("{}/vertex-raw.db", data_dir);
     let mut batches = read_vertices_batched(path.as_str(), split_size).unwrap(); // 1MB batches
     let mut count = 1;
@@ -70,7 +71,38 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str) {
                     color: [0.8, 0.8, 0.8],
                 })
                 .collect();
-            let glb = create_glb(min_b, max_b, &triangle_vertices);
+
+            let simplified = if simplifition {
+                // 提取原始顶点数据为f64数组 (假设vertices是包含x,y,z的结构体数组)
+                let raw_vertices: Vec<f64> = vertices.iter()
+                    .flat_map(|v| [v.x, v.y, v.z])
+                    .collect();
+                
+                let triangles: Vec<i32> = (0..vertices.len() as i32).step_by(3)
+                .flat_map(|i| [i, i + 1, i + 2])
+                .collect();
+
+                // 计算目标三角形数量为原始数量的75%
+                let original_triangle_count = triangles.len() as i32 / 3; // 假设triangles是每个三角形3个索引
+                let target_triangles = (original_triangle_count as f64 * 0.75).max(1.0) as i32; // 确保至少保留1个三角形
+                
+                // 调用简化函数
+                let simplified_mesh = simplify(&raw_vertices, &triangles, target_triangles).unwrap();
+                
+                // 将简化后的顶点转换为GLbVertex类型
+                simplified_mesh.vertices.chunks(3)
+                    .map(|chunk| GLbVertex {
+                        position: [chunk[0] as f32, chunk[2] as f32, -chunk[1] as f32], // 同样交换Y和Z，Z轴取反
+                        color: [0.8, 0.8, 0.8],
+                    })
+                    .collect()
+            } else {
+                triangle_vertices
+            };
+
+
+
+            let glb = create_glb(min_b, max_b, &simplified);
             let writer = std::fs::File::create(format!("{}/tiles/{}.glb", data_dir, count)).expect("I/O error");
 
             let name = format!("{}.glb", count);

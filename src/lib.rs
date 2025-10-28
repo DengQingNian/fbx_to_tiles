@@ -22,16 +22,6 @@ pub struct SimplifiedMesh {
     pub triangles: Vec<i32>,
 }
 
-impl Drop for SimplifiedMesh {
-    fn drop(&mut self) {
-        unsafe {
-            free_mesh_data(
-                self.vertices.as_mut_ptr(),
-                self.triangles.as_mut_ptr(),
-            );
-        }
-    }
-}
 
 pub fn simplify(
     vertices: &[f64],
