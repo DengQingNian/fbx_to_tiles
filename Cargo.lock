@@ -100,8 +100,10 @@ name = "fbx_to_tiles"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "cc",
  "glam",
  "gltf",
+ "libc",
  "rusqlite",
  "serde_json",
  "ufbx",
@@ -233,6 +235,12 @@ name = "lazy_static"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
+
+[[package]]
+name = "libc"
+version = "0.2.177"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2874a2af47a2325c2001a6e6fad9b16a53b802102b528163885171cf92b15976"
 
 [[package]]
 name = "libsqlite3-sys"
