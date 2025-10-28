@@ -96,7 +96,8 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
                 println!("[{}]计划化简{}-->{}", vertices.len(), original_triangle_count, target_triangles);
                 // 调用简化函数
                 let simplified_mesh = simplify(&raw_vertices, &triangles, target_triangles).unwrap();
-                println!("[{}]实际化简{}-->{}", vertices.len(), original_triangle_count, simplified_mesh.vertices.len() / 3);
+                let actual_triangle_count = simplified_mesh.triangles.len() / 3; // 用三角形索引数组长度计算
+                println!("[{}]实际化简{}-->{}", vertices.len(), original_triangle_count, actual_triangle_count);
                 // 将简化后的顶点转换为GLbVertex类型
                 simplified_mesh.vertices.chunks(3)
                     .map(|chunk| GLbVertex {

@@ -54,6 +54,8 @@ pub fn simplify(
         );
     }
 
+    println!("out_num_vertices: {}, out_num_triangles: {}", out_num_vertices, out_num_triangles);
+
     if out_vertices_ptr.is_null() || out_triangles_ptr.is_null() {
         return Err("Simplification failed");
     }
