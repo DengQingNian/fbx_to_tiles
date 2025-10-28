@@ -1,4 +1,4 @@
-use crate::db::{read_vertices_batched, write_vertices_raw};
+use crate::db::{read_vertices_batched, VertexWriter};
 use crate::glb::{create_glb, GLbVertex};
 use crate::math_tools::{compute_bbox, compute_geo_error, transform_point, ufbx_transform_to_matrix, compute_max_bv, Vertex, BBoxAndGeoError};
 use std::fs::File;
@@ -9,22 +9,31 @@ use ufbx::{Node, Ref};
 
 // 读取顶点数据到中间文件
 pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
+
+    // 创建缓冲区大小为4096字节的顶点写入器
+    let vertex_writer = &mut VertexWriter::new(Path::new(format!("{}/vertex-raw.db", parent_dir).as_str()), 4096).unwrap();
+
     // 顶点列表
-    let mut vertices: Vec<Vertex> = Vec::new();
+    // let mut vertices: Vec<Vertex> = Vec::new();
     each_node(
-        &mut vertices,
+        vertex_writer,
+        // &mut vertices,
         // &db,
         &root,
         parent_dir,
         1,
     );
+
+
+    vertex_writer.flush().unwrap();  
+
     // 写入所有顶点
     // todo)) 考虑改成流式写入，顶点数组不要堆积，减少内存使用
-    if let Ok(()) = write_vertices_raw(&vertices, format!("{}/vertex-raw.db", parent_dir).as_str()) {
-        println!("中间数据已生成，{}", format!("{}/vertex-raw.db", parent_dir));
-    } else {
-        println!("中间数据生成报错，{}", format!("{}/vertex-raw.db", parent_dir));
-    }
+    // if let Ok(()) = write_vertices_raw(&vertices, format!("{}/vertex-raw.db", parent_dir).as_str()) {
+    //     println!("中间数据已生成，{}", format!("{}/vertex-raw.db", parent_dir));
+    // } else {
+    //     println!("中间数据生成报错，{}", format!("{}/vertex-raw.db", parent_dir));
+    // }
 }
 
 pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
@@ -57,7 +66,6 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
             let ge = compute_geo_error(bbox);
             // 返回glb的包围盒
             children_bbx.push(BBoxAndGeoError::new(bbox, ge));
-
             // 生成glb要用的顶点数据
             let triangle_vertices: Vec<GLbVertex> = vertices
                 .iter()
@@ -67,8 +75,8 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
                         v.z as f32,
                         -v.y as f32, // 交换Y和Z，Z轴取反
                     ],
-                    // 暂定颜色
-                    color: [0.8, 0.8, 0.8],
+                    // todo)) from fbx material 暂定颜色
+                    color: v.base_color.map(|bc| [bc[0] as f32, bc[1] as f32, bc[2] as f32]).unwrap(),
                 })
                 .collect();
 
@@ -169,7 +177,7 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
             ]
         });
     // 当前目录下创建tileset.json
-    let tileset_json_file = Path::new(data_dir).join("tiles").join("tileset.json");
+    let tileset_json_file = Path::new(data_dir).join("tileset.json");
     let mut file = File::create(tileset_json_file).unwrap();
     file.write_all(
         serde_json::to_string_pretty(&tileset_json)
@@ -180,32 +188,52 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
 }
 
 // 遍历节点
-fn each_node(vertices: &mut Vec<Vertex>,node: &Ref<Node>,parent_dir: &str,depth: i32) {
+fn each_node(
+    vertex_writer: &mut VertexWriter,
+    // vertices: &mut Vec<Vertex>,
+    node: &Ref<Node>,parent_dir: &str,depth: i32) {
     if let Some(m) = &node.mesh {
         println!("vertexs: {}", m.vertex_indices.len());
+
         // 获取fbx自带的世界变换矩阵
         let to_transform = ufbx::matrix_to_transform(&node.geometry_to_world);
         // 转成自己的格式
         let matrix = ufbx_transform_to_matrix(to_transform);
         // 生成glb要用的顶点数据
-        let triangle_vertices: Vec<[f64; 3]> = m
+        let triangle_vertices: Vec<Vertex> = m
             .vertex_indices
             .iter()
             .filter_map(|&idx| {
+                let pbr_base_color = m.materials.first().map(|mat| mat.pbr.base_color.value_vec4)
+                    .map(|vec4: Vec4| [vec4.x, vec4.y, vec4.z]);
+                // let pbr_spec_color = m.materials.first().map(|mat| mat.pbr.specular_color.value_vec4)
+                //     .map(|vec4: Vec4| [vec4.x, vec4.y, vec4.z, vec4.w]);
+                //
+                // println!("pbr_base_color: {:?}", pbr_base_color);
+                // println!("pbr_base_color: {:?}", pbr_spec_color);
+
                 m.vertices
                     // 索引转顶点，todo)) 考虑优化中间文件格式
                     .get(idx as usize)
                     .map(|v| transform_point(&matrix, [v.x, v.y, v.z]))
+                    .map(|v| {
+                        Vertex {
+                            mesh_id: m.element.element_id,
+                            x: v[0],
+                            y: v[1],
+                            z: v[2],
+                            base_color: pbr_base_color,
+                            // spec_color: pbr_spec_color
+                        }
+                    })
             })
             .collect();
         // 转换好的顶点缓存到数组
         for v in &triangle_vertices {
-            vertices.push(Vertex {
-                mesh_id: m.element.element_id,
-                x: v[0],
-                y: v[1],
-                z: v[2],
-            })
+            let result = vertex_writer.write_vertex(v);
+            if let Err(e) = result {
+                println!("Failed to write vertex: {}", e);
+            }
         }
     }
 
@@ -213,7 +241,7 @@ fn each_node(vertices: &mut Vec<Vertex>,node: &Ref<Node>,parent_dir: &str,depth:
     for child in node.children.iter() {
         println!("[{}]{}", child.element.element_id, child.element.name);
         each_node(
-            vertices,
+            vertex_writer,
             &child,
             format!("{}/{}", parent_dir, child.element.element_id).as_str(),
             depth + 1,

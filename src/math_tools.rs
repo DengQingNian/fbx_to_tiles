@@ -12,6 +12,8 @@ pub struct Vertex {
     pub x: f64,
     pub y: f64,
     pub z: f64,
+    pub base_color: Option<[f64; 3]>,
+    // pub spec_color: Option<[f64; 4]>,
 }
 
 impl BBoxAndGeoError {

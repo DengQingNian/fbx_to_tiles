@@ -8,7 +8,6 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 bytemuck = { version = "1.24.0", features = ["derive"] }
-glam = "0.30.8"
 gltf = "1.4.1"
 libc = "0.2.177"
 rusqlite = { version = "0.37.0", features = ["bundled"] }
