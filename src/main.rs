@@ -32,7 +32,7 @@ fn main() {
     println!("- Lights: {}", scene.lights.len());
     println!("- Cameras: {}", scene.cameras.len());
     // 读取到中间文件
-    // convert_tile_to_folder_split(&scene.root_node, output_dir);
+    convert_tile_to_folder_split(&scene.root_node, output_dir);
 
 
     // 没用到就关了

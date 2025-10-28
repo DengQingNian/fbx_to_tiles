@@ -10,6 +10,11 @@ use ufbx::{Node, Ref, Vec4};
 // 读取顶点数据到中间文件
 pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
 
+    let vertex_path = Path::new(parent_dir).join("vertex-raw.db");
+    if vertex_path.exists() {
+        return;
+    }
+
     // 创建缓冲区大小为4096字节的顶点写入器
     let vertex_writer = &mut VertexWriter::new(Path::new(format!("{}/vertex-raw.db", parent_dir).as_str()), 4096).unwrap();
 

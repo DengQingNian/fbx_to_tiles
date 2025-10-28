@@ -41,10 +41,12 @@ void print_args(
 
 void print_mesh_info(const Surface& mesh) 
 {
-    std::cout << "Mesh info:\n";
-    std::cout << "  Vertices: " << mesh.number_of_vertices() << "\n";
-    std::cout << "  Edges: " << mesh.number_of_edges() << "\n";
-    std::cout << "  Faces: " << mesh.number_of_faces() << "\n";
+    std::cout << "==================================" << std::endl;
+    std::cout << "Mesh info: Vertices=" << mesh.number_of_vertices() << ", Edges=" << mesh.number_of_edges() << ", Faces=" << mesh.number_of_faces() << "\nVertices:\n";
+    // for (const auto& v : mesh.vertices()) {
+    //     const auto& p = mesh.point(v);
+    //     std::cout << "  (" << p.x() << ", " << p.y() << ", " << p.z() << ")\n";
+    // }
 };
 
 extern "C" {
@@ -67,15 +69,36 @@ extern "C" {
         
 
         Surface mesh;
-        SMS::Edge_count_stop_predicate<Surface> stop(1); // go as far as you can while in the envelope
-        CGAL::Iso_cuboid_3<Kernel> bbox(CGAL::Polygon_mesh_processing::bbox(mesh));
-        Point_3 cmin = (bbox.min)();
-        Point_3 cmax = (bbox.max)();
-        const double diag = CGAL::approximate_sqrt(CGAL::squared_distance(cmin, cmax));
-        std::cout << "eps = " << 0.01*diag << std::endl;
-        Placement placement;
-        Filter filter(0.01*diag);
-        SMS::edge_collapse(mesh, stop, CGAL::parameters::get_cost(Cost()).filter(filter).get_placement(placement));
+
+        // 载入顶点
+        for (int i = 0; i < num_vertices; ++i) {
+            double x = vertices[3*i];
+            double y = vertices[3*i + 1];
+            double z = vertices[3*i + 2];
+            mesh.add_vertex(CGAL::Point_3<Kernel>(x, y, z));
+        }
+        // 载入三角形
+        std::vector<Surface::Vertex_index> vindices;
+        for (auto v : mesh.vertices()) vindices.push_back(v);
+        for (int i = 0; i < num_triangles; ++i) {
+            int v0 = triangles[3*i];
+            int v1 = triangles[3*i + 1];
+            int v2 = triangles[3*i + 2];
+            mesh.add_face(vindices[v0], vindices[v1], vindices[v2]);
+        }
+
+        if (!CGAL::is_triangle_mesh(mesh))
+        {
+            std::cerr << "Input geometry is not triangulated." << std::endl;
+            return ;
+        }
+
+        // 停止边数
+        int target_edges = target_triangles * 3 - 3;
+
+        SMS::Edge_count_stop_predicate<Surface> stop(target_edges);
+        int r = SMS::edge_collapse(mesh, stop);
+        std::cout << "edge_collapse r = " << r << std::endl;
 
         print_mesh_info(mesh);
     }
