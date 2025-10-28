@@ -3,7 +3,7 @@ mod tests {
     use crate::simplify;
 
 
-    use std::ptr;
+    
 
     #[test]
     fn test_simplify_valid_input() {
