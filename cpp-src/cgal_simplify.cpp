@@ -4,12 +4,20 @@
 #include <CGAL/Surface_mesh_simplification/edge_collapse.h>
 #include <CGAL/Surface_mesh_simplification/Policies/Edge_collapse/Count_stop_predicate.h>
 #include <CGAL/Surface_mesh_simplification/Policies/Edge_collapse/Edge_length_cost.h>
+#include <CGAL/Surface_mesh_simplification/Policies/Edge_collapse/Constrained_placement.h>
+#include <CGAL/Surface_mesh_simplification/Policies/Edge_collapse/LindstromTurk_placement.h>
 
 typedef CGAL::Exact_predicates_inexact_constructions_kernel Kernel;
 typedef Kernel::Point_3 Point;
 typedef CGAL::Surface_mesh<Point> Mesh;
 typedef Mesh::Vertex_index Vertex_index;
 typedef Mesh::Edge_index Edge_index;
+// 可选：添加角度约束
+// 使用Lindstrom-Turk放置策略保持几何特征
+using Placement = CGAL::Surface_mesh_simplification::LindstromTurk_placement<Mesh>;
+using ConstrainedPlacement = CGAL::Surface_mesh_simplification::Constrained_placement<Placement>;
+
+
 
 extern "C" {
     // 简化网格（输入：顶点数组、三角形数组、目标三角形数；输出：简化后顶点/三角形数组）
@@ -37,6 +45,7 @@ extern "C" {
         CGAL::Surface_mesh_simplification::edge_collapse(
             mesh, stop,
             CGAL::parameters::get_cost(CGAL::Surface_mesh_simplification::Edge_length_cost<Mesh>())
+                .get_placement(ConstrainedPlacement(Placement()))
         );
 
         // 输出结果

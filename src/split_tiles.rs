@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::Write;
 use std::path::Path;
 use fbx_to_tiles::simplify;
-use ufbx::{Node, Ref};
+use ufbx::{Node, Ref, Vec4};
 
 // 读取顶点数据到中间文件
 pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
@@ -93,10 +93,10 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
                 // 计算目标三角形数量为原始数量的75%
                 let original_triangle_count = triangles.len() as i32 / 3; // 假设triangles是每个三角形3个索引
                 let target_triangles = (original_triangle_count as f64 * 0.75).max(1.0) as i32; // 确保至少保留1个三角形
-                
+                println!("[{}]计划化简{}-->{}", vertices.len(), original_triangle_count, target_triangles);
                 // 调用简化函数
                 let simplified_mesh = simplify(&raw_vertices, &triangles, target_triangles).unwrap();
-                
+                println!("[{}]实际化简{}-->{}", vertices.len(), original_triangle_count, simplified_mesh.vertices.len() / 3);
                 // 将简化后的顶点转换为GLbVertex类型
                 simplified_mesh.vertices.chunks(3)
                     .map(|chunk| GLbVertex {
@@ -111,7 +111,7 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
 
 
             let glb = create_glb(min_b, max_b, &simplified);
-            let writer = std::fs::File::create(format!("{}/tiles/{}.glb", data_dir, count)).expect("I/O error");
+            let writer = std::fs::File::create(format!("{}/{}.glb", data_dir, count)).expect("I/O error");
 
             let name = format!("{}.glb", count);
             children_name.push(name);
