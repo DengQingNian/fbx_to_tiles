@@ -103,7 +103,7 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
 
 
             let glb = create_glb(min_b, max_b, &simplified);
-            let writer = std::fs::File::create(format!("{}/tiles/{}.glb", data_dir, count)).expect("I/O error");
+            let writer = std::fs::File::create(format!("{}/{}.glb", data_dir, count)).expect("I/O error");
 
             let name = format!("{}.glb", count);
             children_name.push(name);
