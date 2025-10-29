@@ -4,7 +4,7 @@ use crate::math_tools::{compute_bbox, compute_geo_error, transform_point, ufbx_t
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
-use fbx_to_tiles::{edge_collapse_rust, simplify};
+use fbx_to_tiles::{edge_collapse_rust};
 use ufbx::{Node, Ref, Vec4};
 
 // 读取顶点数据到中间文件
