@@ -69,3 +69,70 @@ pub fn simplify(
         },
     })
 }
+
+
+pub fn edge_collapse_rust(vertices: Vec<[f32; 3]>, ratio: f32) -> Vec<[f32; 3]> {
+    eprintln!("Input vertices count: {}", vertices.len());
+    eprintln!("Target reduction ratio: {}", ratio);
+    if vertices.len() % 3 != 0 {
+        eprintln!("Vertex count not divisible by 3, returning original");
+        return vertices;
+    }
+    let target_count = (vertices.len() as f32 * ratio).max(3.0).round() as usize;
+    let target_count = target_count - (target_count % 3);
+    eprintln!("Calculated target vertex count: {}", target_count);
+    if target_count >= vertices.len() || target_count < 3 {
+        eprintln!("Target count invalid (≥ input or <3), returning original");
+        return vertices;
+    }
+    let mut current_vertices = vertices.clone();
+    while current_vertices.len() > target_count {
+        eprintln!("\nCurrent vertices: {}, Target: {}", current_vertices.len(), target_count);
+        let mut min_cost = f32::MAX;
+        let mut min_edge = None;
+        let n = current_vertices.len();
+        // Early exit if too few vertices to form edge
+        if n < 2 {
+            break;
+        }
+        // Iterate only through adjacent vertices in triangle groups
+        for tri in 0..(n / 3) {
+            let i = tri * 3;
+            let j = i + 1;
+            let k = i + 2;
+            let edges = [(i, j), (j, k), (k, i)];
+            
+            for &(a, b) in &edges {
+                let dx = current_vertices[a][0] - current_vertices[b][0];
+                let dy = current_vertices[a][1] - current_vertices[b][1];
+                let dz = current_vertices[a][2] - current_vertices[b][2];
+                let cost = dx * dx + dy * dy + dz * dz;
+                
+                if cost < min_cost {
+                    min_cost = cost;
+                    min_edge = Some((a, b));
+                    // eprintln!("Found new min edge: ({}, {}), cost: {}", a, b, min_cost);
+                }
+            }
+        }
+        let Some((i, j)) = min_edge else {
+            eprintln!("No edges found, breaking loop");
+            break;
+        };
+        let (i, j) = if i < j { (i, j) } else { (j, i) };
+        eprintln!("Collapsing edge: ({}, {})", i, j);
+        
+        let new_vertex = [
+            (current_vertices[i][0] + current_vertices[j][0]) * 0.5,
+            (current_vertices[i][1] + current_vertices[j][1]) * 0.5,
+            (current_vertices[i][2] + current_vertices[j][2]) * 0.5,
+        ];
+        eprintln!("New vertex: [{:.2}, {:.2}, {:.2}]", new_vertex[0], new_vertex[1], new_vertex[2]);
+        current_vertices.remove(j);
+        current_vertices.remove(i);
+        current_vertices.insert(i, new_vertex);
+        eprintln!("After collapse: {} vertices remaining", current_vertices.len());
+    }
+    eprintln!("\nFinal vertex count: {}", current_vertices.len());
+    current_vertices
+}

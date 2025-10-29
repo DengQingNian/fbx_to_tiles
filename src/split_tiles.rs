@@ -4,7 +4,7 @@ use crate::math_tools::{compute_bbox, compute_geo_error, transform_point, ufbx_t
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
-use fbx_to_tiles::simplify;
+use fbx_to_tiles::{edge_collapse_rust, simplify};
 use ufbx::{Node, Ref, Vec4};
 
 // 读取顶点数据到中间文件
@@ -86,30 +86,38 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
                 .collect();
 
             let simplified = if simplifition {
+               
                 // 提取原始顶点数据为f64数组 (假设vertices是包含x,y,z的结构体数组)
-                let raw_vertices: Vec<f64> = vertices.iter()
-                    .flat_map(|v| [v.x, v.y, v.z])
-                    .collect();
-                
-                let triangles: Vec<i32> = (0..vertices.len() as i32).step_by(3)
-                .flat_map(|i| [i, i + 1, i + 2])
-                .collect();
-
-                // 计算目标三角形数量为原始数量的75%
-                let original_triangle_count = triangles.len() as i32 / 3; // 假设triangles是每个三角形3个索引
-                let target_triangles = (original_triangle_count as f64 * 0.75).max(1.0) as i32; // 确保至少保留1个三角形
-                println!("[{}]计划化简{}-->{}", vertices.len(), original_triangle_count, target_triangles);
-                // 调用简化函数
-                let simplified_mesh = simplify(&raw_vertices, &triangles, target_triangles).unwrap();
-                let actual_triangle_count = simplified_mesh.triangles.len() / 3; // 用三角形索引数组长度计算
-                println!("[{}]实际化简{}-->{}", vertices.len(), original_triangle_count, actual_triangle_count);
-                // 将简化后的顶点转换为GLbVertex类型
-                simplified_mesh.vertices.chunks(3)
-                    .map(|chunk| GLbVertex {
-                        position: [chunk[0] as f32, chunk[2] as f32, -chunk[1] as f32], // 同样交换Y和Z，Z轴取反
+                // let raw_vertices: Vec<f64> = vertices.iter()
+                //     .flat_map(|v| [v.x, v.y, v.z])
+                //     .collect();
+                edge_collapse_rust(vertices.iter()
+                    .map(|v| [v.x as f32, v.y as f32, v.z as f32])
+                    .collect(), 0.7)
+                    .iter().map(|chunk| GLbVertex {
+                        position: *chunk, // 同样交换Y和Z，Z轴取反
                         color: [0.8, 0.8, 0.8],
-                    })
-                    .collect()
+                    }).collect()
+                
+                // let triangles: Vec<i32> = (0..vertices.len() as i32).step_by(3)
+                // .flat_map(|i| [i, i + 1, i + 2])
+                // .collect();
+
+                // // 计算目标三角形数量为原始数量的75%
+                // let original_triangle_count = triangles.len() as i32 / 3; // 假设triangles是每个三角形3个索引
+                // let target_triangles = (original_triangle_count as f64 * 0.75).max(1.0) as i32; // 确保至少保留1个三角形
+                // println!("[{}]计划化简{}-->{}", vertices.len(), original_triangle_count, target_triangles);
+                // // 调用简化函数
+                // let simplified_mesh = simplify(&raw_vertices, &triangles, target_triangles).unwrap();
+                // let actual_triangle_count = simplified_mesh.triangles.len() / 3; // 用三角形索引数组长度计算
+                // println!("[{}]实际化简{}-->{}", vertices.len(), original_triangle_count, actual_triangle_count);
+                // // 将简化后的顶点转换为GLbVertex类型
+                // simplified_mesh.vertices.chunks(3)
+                //     .map(|chunk| GLbVertex {
+                //         position: [chunk[0] as f32, chunk[2] as f32, -chunk[1] as f32], // 同样交换Y和Z，Z轴取反
+                //         color: [0.8, 0.8, 0.8],
+                //     })
+                //     .collect()
             } else {
                 triangle_vertices
             };

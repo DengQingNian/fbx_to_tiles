@@ -1,24 +1,18 @@
 #include <iostream>
 //bbox
-#include <CGAL/Polygon_mesh_processing/bbox.h>
-#include <iostream>
 #include <CGAL/Simple_cartesian.h>
 #include <CGAL/Surface_mesh.h>
+#include <CGAL/IO/read_xyz_points.h>
 #include <CGAL/Surface_mesh_simplification/edge_collapse.h>
+#include <CGAL/Surface_mesh_simplification/Policies/Edge_collapse/Count_ratio_stop_predicate.h>
 #include <CGAL/Surface_mesh_simplification/Policies/Edge_collapse/Edge_count_stop_predicate.h>
-#include <CGAL/Surface_mesh_simplification/Policies/Edge_collapse/LindstromTurk_cost.h>
-#include <CGAL/Surface_mesh_simplification/Policies/Edge_collapse/LindstromTurk_placement.h>
-#include <CGAL/Surface_mesh_simplification/Policies/Edge_collapse/Bounded_normal_change_filter.h>
-#include <CGAL/Surface_mesh_simplification/Policies/Edge_collapse/Polyhedral_envelope_filter.h>
 using namespace std;
 
 namespace SMS = CGAL::Surface_mesh_simplification;
 typedef CGAL::Simple_cartesian<double>                        Kernel;
 typedef Kernel::Point_3                                       Point_3;
 typedef CGAL::Surface_mesh<Point_3>                           Surface;
-typedef SMS::LindstromTurk_cost<Surface>                      Cost;
-typedef SMS::LindstromTurk_placement<Surface>                 Placement;
-typedef SMS::Polyhedral_envelope_filter<Kernel,SMS::Bounded_normal_change_filter<> > Filter;
+
 
 void print_args(
     double* vertices, int num_vertices,
@@ -70,6 +64,10 @@ extern "C" {
 
         Surface mesh;
 
+
+        
+        cout << "1edge:" << mesh.edges().size() << ", halfedge:" << mesh.halfedges().size() << endl;
+
         // 载入顶点
         for (int i = 0; i < num_vertices; ++i) {
             double x = vertices[3*i];
@@ -87,18 +85,34 @@ extern "C" {
             mesh.add_face(vindices[v0], vindices[v1], vindices[v2]);
         }
 
-        if (!CGAL::is_triangle_mesh(mesh))
-        {
-            std::cerr << "Input geometry is not triangulated." << std::endl;
-            return ;
+        if (!CGAL::is_closed(mesh)) {
+            cout << "不是闭合的" << endl;
+            // Surface simplified_mesh;
+            // SMS::cluster_vertices(mesh, simplified_mesh, 0.01); // 0.01为聚类阈值
+            // mesh = simplified_mesh;
         }
 
-        // 停止边数
-        int target_edges = target_triangles * 3 - 3;
+        cout << "2edge:" << mesh.edges().size() 
+             << ", halfedge:" << mesh.halfedges().size() 
+             << ", face:" << mesh.faces().size() 
+             << endl;
 
+        // if (!CGAL::is_triangle_mesh(mesh))
+        // {
+        //     std::cerr << "Input geometry is not triangulated." << std::endl;
+        //     return ;
+        // }
+
+        // // double stop_ratio = 0.5;
+        // // SMS::Count_ratio_stop_predicate<Surface> stop(stop_ratio);
+        // // int r = SMS::edge_collapse(mesh, stop);
+        // cout<< "mesh.is_valid:" << mesh.is_valid() << endl;
+       
+        // // // 停止边数
+        int target_edges = target_triangles * 3 - 3;
         SMS::Edge_count_stop_predicate<Surface> stop(target_edges);
         int r = SMS::edge_collapse(mesh, stop);
-        std::cout << "edge_collapse r = " << r << std::endl;
+        std::cout << "edge_collapse r = " << r << ", number_of_edges:" << mesh.number_of_edges() << std::endl;
 
         print_mesh_info(mesh);
     }
