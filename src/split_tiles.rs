@@ -41,7 +41,7 @@ pub fn convert_tile_to_folder_split(root: &Ref<Node>, parent_dir: &str) {
     // }
 }
 
-pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
+pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool, keep_size: usize) {
     let path = format!("{}/vertex-raw.db", data_dir);
     let mut batches = read_vertices_batched(path.as_str(), split_size).unwrap(); // 1MB batches
     let mut count = 1;
@@ -93,9 +93,9 @@ pub fn split_tiles_gen(split_size: usize, data_dir: &str, simplifition: bool) {
                 //     .collect();
                 edge_collapse_rust(vertices.iter()
                     .map(|v| [v.x as f32, v.y as f32, v.z as f32])
-                    .collect(), 0.7)
+                    .collect(), keep_size)
                     .iter().map(|chunk| GLbVertex {
-                        position: *chunk, // 同样交换Y和Z，Z轴取反
+                        position: [chunk[0], chunk[2], -chunk[1]], // 同样交换Y和Z，Z轴取反
                         color: [0.8, 0.8, 0.8],
                     }).collect()
                 

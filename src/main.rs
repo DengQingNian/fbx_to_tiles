@@ -9,12 +9,13 @@ mod split_tiles;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    if args.len() != 3 {
-        eprintln!("Usage: {} <input.fbx> <output_dir>", args[0]);
+    if args.len() != 4 {
+        eprintln!("Usage: {} <input.fbx> <output_dir> <keep_size>", args[0]);
         std::process::exit(1);
     }
     let input_path = &args[1];
     let output_dir = &args[2];
+    let keep_size = &args[3];
 
     // 创建输出目录（含父目录）
     fs::create_dir_all(output_dir).expect("Failed to create output directory");
@@ -37,6 +38,6 @@ fn main() {
 
     // 没用到就关了
     drop(scene);
-
-    split_tiles_gen(1024*1024*20, output_dir, true);
+    let keep_size = keep_size.parse::<usize>().expect("Failed to parse keep size");
+    split_tiles_gen(1024*1024*20, output_dir, true, keep_size);
 }
